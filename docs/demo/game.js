@@ -356,10 +356,10 @@ class Game extends GameCore {
             const grid = this.grid
             return grid[j] !== undefined && grid[j][i] !== undefined && grid[j][i]
         }
-        const otherG = (j, i) => g(i, j)
         const TWOSEVENTY = 3 * NINETYDEG
         const cast = this.cast = (ctx, angleAdditional = 0) => {
             const limit = 200
+            const EPSILON = 1e-10
             if (this.keyboarder.held.q) {
                 const www = this.w.worldToScreenV(player)
                 player.ang = Math.atan2(this.mouser.y - www.y, this.mouser.x - www.x)
@@ -372,12 +372,13 @@ class Game extends GameCore {
             const tan = Math.tan(ang)
             let HD, VD, HP, VP, HS, VS, HW, VW, HR, VR
             {//horizontal
-                const dy = y % 1 - (ang > PI) //correct for negatives
+                // const dy = y % 1 - (ang > PI) //correct for negatives
+                const dy = (ang > PI) ? -(y % 1) : (1 - (y % 1))
                 const dx = dy / tan
                 HD = [dx, dy] //distance to closest hit
                 HP = [x + dx, y + dy] //coordinates of closest hit
                 HS = ang > PI ? [-1 / tan, -1] : [1 / tan, 1]  //vector to next hit
-                let k = -1
+                let k = -1 + EPSILON
                 while (k++ < limit) {
                     HW = [HP[0] + HS[0] * k, HP[1] + HS[1] * k] //where it hits the closest
                     if (g(...HW.map(Math.floor))) break
@@ -386,12 +387,13 @@ class Game extends GameCore {
             }
             {
                 //vertical
-                const dx = x % 1 - (NINETYDEG < ang && ang < TWOSEVENTY) //correct for negatives
+                // const dx = x % 1 - (NINETYDEG < ang && ang < TWOSEVENTY) //correct for negatives
+                const dx = (NINETYDEG < ang && ang < TWOSEVENTY) ? -(x % 1) : (1 - (x % 1))
                 const dy = dx * tan
                 VD = [dx, dy]
                 VP = [x + dx, y + dy]
                 VS = NINETYDEG < ang && ang < TWOSEVENTY ? [-1, -tan] : [1, tan]
-                let k = -1
+                let k = -1 + EPSILON
                 while (k++ < limit) {
                     VW = [VP[0] + VS[0] * k, VP[1] + VS[1] * k] //where it hits the closest
                     if (g(...VW.map(Math.floor))) break
@@ -409,7 +411,11 @@ class Game extends GameCore {
             // dot(ctx, ...VW, "yellow")
             if (found) {
                 dot(ctx, ...found, "purple")
+                ctx.beginPath()
                 ctx.moveTo(...found)
+                ctx.lineTo(player.x, player.y)
+                ctx.strokeStyle = "hsl(300 50% 50% / 0.5)"
+                ctx.stroke()
             }
 
             if (Math.abs(tan) > 1) { //H is closer
@@ -418,6 +424,11 @@ class Game extends GameCore {
             }
         }
         this.draw_extra_fat.push(cast)
+        const FOV = 30 * ONEDEG
+        const nrRays = 60
+        for (let angAdd = -FOV; angAdd <= FOV; angAdd += 2 * FOV / nrRays) {
+            this.draw_extra_fat.push(ctx => cast(ctx, angAdd))
+        }
 
 
     }
