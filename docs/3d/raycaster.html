@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raycaster Demo</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; }
+  #view {
+    display: block; position: absolute; top: 0; left: 0;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+    cursor: crosshair;
+  }
+  #hint {
+    position: absolute; left: 12px; bottom: 12px; padding: 6px 10px;
+    border-radius: 6px; background: rgba(0,0,0,0.45); color: #cfd3dc;
+    font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+    white-space: nowrap; pointer-events: none; user-select: none;
+  }
+  #err {
+    position: absolute; left: 12px; top: 12px; right: 12px; padding: 10px 14px;
+    border-radius: 8px; background: rgba(140,0,0,0.92); color: #fff;
+    font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap;
+    display: none; z-index: 10;
+  }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hint">WASD / Arrows — move · Q / E — turn · Click — mouse look</div>
+<div id="err"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ================= error overlay ================= */
+  const errBox = document.getElementById('err');
+  let errShown = false;
+  function showError(msg) {
+    if (errShown) return;
+    errShown = true;
+    errBox.style.display = 'block';
+    errBox.textContent = 'Error: ' + msg;
+  }
+  window.addEventListener('error', function (ev) {
+    showError(ev.message || 'Unknown error');
+  });
+
+  /* ================= map ================= */
+  const MAP = [
+    "1111111111111111",
+    "1..............1",
+    "1..22..33..44..1",
+    "1..22..33..44..1",
+    "1..............1",
+    "1..22..33..44..1",
+    "1..22..33..44..1",
+    "1..............1",
+    "1..............1",
+    "1..44..33..22..1",
+    "1..44..33..22..1",
+    "1..............1",
+    "1..22..33..44..1",
+    "1..22..33..44..1",
+    "1..............1",
+    "1111111111111111"
+  ];
+  const MAP_W = MAP[0].length;
+  const MAP_H = MAP.length;
+
+  const MM_COLORS = { '1': '#9c4444', '2': '#4478a8', '3': '#4c9450', '4': '#a89440' };
+
+  /* ================= player ================= */
+  const pos   = { x: 2.5, y: 7.5 };
+  const dir   = { x: 1, y: 0 };
+  const plane = { x: 0, y: 0.66 };
+
+  const PLANE_LEN  = 0.66;
+  const HALF_FOV   = Math.atan(PLANE_LEN);
+  const RADIUS     = 0.22;
+  const MOVE_SPEED = 3.2;
+  const TURN_SPEED = 2.4;
+
+  /* ================= textures ================= */
+  const TEX    = 64;
+  const SHADES = 9;   // brightness levels per wall type
+
+  function brickTexture(r, g, b) {
+    const cv = document.createElement('canvas');
+    cv.width = TEX;
+    cv.height = TEX;
+    const c = cv.getContext('2d');
+
+    c.fillStyle = '#0a0a0d';               // mortar
+    c.fillRect(0, 0, TEX, TEX);
+
+    const bh = 16, bw = 32;
+    for (let row = 0; row < TEX / bh; row++) {
+      const off = (row % 2) ? -bw / 2 : 0;
+      for (let bx = -bw; bx < TEX + bw; bx += bw) {
+        const v = 0.72 + Math.random() * 0.36;
+        const rr = Math.min(255, Math.round(r * v));
+        const gg = Math.min(255, Math.round(g * v));
+        const bb = Math.min(255, Math.round(b * v));
+        c.fillStyle = 'rgb(' + rr + ',' + gg + ',' + bb + ')';
+        c.fillRect(bx + off + 1, row * bh + 1, bw - 2, bh - 2);
+      }
+    }
+    return cv;
+  }
+
+  // Pre-render each texture at several darkness levels.
+  function makeShades(base) {
+    const out = [];
+    for (let i = 0; i < SHADES; i++) {
+      const cv = document.createElement('canvas');
+      cv.width = TEX;
+      cv.height = TEX;
+      const c = cv.getContext('2d');
+      c.drawImage(base, 0, 0);
+      if (i > 0) {
+        c.fillStyle = 'rgba(0,0,0,' + (i / (SHADES - 1) * 0.85).toFixed(3) + ')';
+        c.fillRect(0, 0, TEX, TEX);
+      }
+      const id = c.getImageData(0, 0, TEX, TEX);
+      out.push(new Uint32Array(id.data.buffer));
+    }
+    return out;
+  }
+
+  const textures = [null,
+    makeShades(brickTexture(156,  66,  62)),
+    makeShades(brickTexture( 70, 116, 164)),
+    makeShades(brickTexture( 78, 142,  82)),
+    makeShades(brickTexture(166, 140,  70))
+  ];
+
+  /* ================= canvas & pixel buffers ================= */
+  const canvas = document.getElementById('view');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  let imgData  = null;   // ImageData used for putImageData
+  let frameBuf = null;   // Uint32Array view of imgData
+  let bgBuf    = null;   // pre-rendered ceiling/floor gradient
+
+  function rebuildBuffers() {
+    const w = canvas.width, h = canvas.height;
+
+    imgData  = ctx.createImageData(w, h);
+    frameBuf = new Uint32Array(imgData.data.buffer);
+
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = w;
+    bgCanvas.height = h;
+    const bctx = bgCanvas.getContext('2d');
+    const half = h * 0.5;
+
+    let g = bctx.createLinearGradient(0, 0, 0, half);
+    g.addColorStop(0, '#05050a');
+    g.addColorStop(1, '#2c2c3a');
+    bctx.fillStyle = g;
+    bctx.fillRect(0, 0, w, Math.ceil(half));
+
+    g = bctx.createLinearGradient(0, half, 0, h);
+    g.addColorStop(0, '#232330');
+    g.addColorStop(1, '#08080c');
+    bctx.fillStyle = g;
+    bctx.fillRect(0, Math.floor(half), w, Math.ceil(half));
+
+    bgBuf = new Uint32Array(bctx.getImageData(0, 0, w, h).data.buffer);
+  }
+
+  function resize() {
+    let w = Math.max(320, Math.floor(window.innerWidth));
+    let h = Math.max(240, Math.floor(window.innerHeight));
+
+    const MAX_W = 960;
+    if (w > MAX_W) {
+      h = Math.max(200, Math.round(h * MAX_W / w));
+      w = MAX_W;
+    }
+
+    canvas.width  = w;
+    canvas.height = h;
+    canvas.style.width  = window.innerWidth  + 'px';
+    canvas.style.height = window.innerHeight + 'px';
+    ctx.imageSmoothingEnabled = false;
+
+    rebuildBuffers();
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  /* ================= input ================= */
+  const keys = Object.create(null);
+
+  window.addEventListener('keydown', function (e) {
+    keys[e.code] = true;
+    if (e.code === 'ArrowUp' || e.code === 'ArrowDown' ||
+        e.code === 'ArrowLeft' || e.code === 'ArrowRight' ||
+        e.code === 'Space') {
+      e.preventDefault();
+    }
+  });
+
+  window.addEventListener('keyup', function (e) {
+    keys[e.code] = false;
+  });
+
+  window.addEventListener('blur', function () {
+    for (const k in keys) keys[k] = false;
+  });
+
+  canvas.addEventListener('click', function () {
+    if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+      const p = canvas.requestPointerLock();
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    }
+  });
+
+  document.addEventListener('mousemove', function (e) {
+    if (document.pointerLockElement === canvas) {
+      rotate(e.movementX * 0.0022);
+    }
+  });
+
+  /* ================= math ================= */
+  function rotate(a) {
+    const c = Math.cos(a), s = Math.sin(a);
+    const nx = dir.x * c - dir.y * s;
+    const ny = dir.x * s + dir.y * c;
+    dir.x = nx;
+    dir.y = ny;
+    plane.x = -dir.y * PLANE_LEN;
+    plane.y =  dir.x * PLANE_LEN;
+  }
+
+  function wallAt(x, y) {
+    const mx = Math.floor(x), my = Math.floor(y);
+    if (mx < 0 || my < 0 || mx >= MAP_W || my >= MAP_H) return true;
+    return MAP[my].charCodeAt(mx) !== 46; // '.'
+  }
+
+  function canMove(x, y) {
+    return !wallAt(x - RADIUS, y - RADIUS) &&
+           !wallAt(x + RADIUS, y - RADIUS) &&
+           !wallAt(x - RADIUS, y + RADIUS) &&
+           !wallAt(x + RADIUS, y + RADIUS);
+  }
+
+  /* ================= update ================= */
+  function update(dt) {
+    let f = 0, s = 0;
+
+    if (keys['KeyW'] || keys['ArrowUp'])   f += 1;
+    if (keys['KeyS'] || keys['ArrowDown']) f -= 1;
+    if (keys['KeyD'])                      s += 1;
+    if (keys['KeyA'])                      s -= 1;
+
+    if (keys['ArrowLeft']  || keys['KeyQ']) rotate(-TURN_SPEED * dt);
+    if (keys['ArrowRight'] || keys['KeyE']) rotate( TURN_SPEED * dt);
+
+    if (f !== 0 || s !== 0) {
+      const len = Math.hypot(f, s);
+      f /= len;
+      s /= len;
+
+      // strafe vector is (-dir.y, dir.x)
+      const dx = (dir.x * f - dir.y * s) * MOVE_SPEED * dt;
+      const dy = (dir.y * f + dir.x * s) * MOVE_SPEED * dt;
+
+      if (canMove(pos.x + dx, pos.y)) pos.x += dx;
+      if (canMove(pos.x, pos.y + dy)) pos.y += dy;
+    }
+  }
+
+  /* ================= render ================= */
+  function render() {
+    const w = canvas.width;
+    const h = canvas.height;
+    const half = h * 0.5;
+
+    // ceiling + floor
+    frameBuf.set(bgBuf);
+
+    const px = pos.x, py = pos.y;
+    const dx = dir.x, dy = dir.y;
+    const plx = plane.x, ply = plane.y;
+
+    for (let x = 0; x < w; x++) {
+      const camX = 2 * x / w - 1;
+      const rx = dx + plx * camX;
+      const ry = dy + ply * camX;
+
+      let mapX = Math.floor(px);
+      let mapY = Math.floor(py);
+
+      const ddx = Math.abs(1 / (rx === 0 ? 1e-30 : rx));
+      const ddy = Math.abs(1 / (ry === 0 ? 1e-30 : ry));
+
+      let stepX, stepY, sdx, sdy;
+      if (rx < 0) { stepX = -1; sdx = (px - mapX) * ddx; }
+      else        { stepX =  1; sdx = (mapX + 1 - px) * ddx; }
+      if (ry < 0) { stepY = -1; sdy = (py - mapY) * ddy; }
+      else        { stepY =  1; sdy = (mapY + 1 - py) * ddy; }
+
+      let side = 0;
+      let tile = 0;
+
+      for (let i = 0; i < 128; i++) {
+        if (sdx < sdy) { sdx += ddx; mapX += stepX; side = 0; }
+        else           { sdy += ddy; mapY += stepY; side = 1; }
+
+        if (mapX < 0 || mapY < 0 || mapX >= MAP_W || mapY >= MAP_H) {
+          tile = 0;
+          break;
+        }
+
+        const code = MAP[mapY].charCodeAt(mapX);
+        if (code !== 46) {          // not '.'
+          tile = code - 48;         // '1' -> 1
+          break;
+        }
+      }
+
+      if (tile < 1 || tile > 4) continue;
+
+      // perpendicular distance
+      let dist = (side === 0) ? (sdx - ddx) : (sdy - ddy);
+      if (!(dist > 0.05)) dist = 0.05;
+
+      // texture X
+      let wallX = (side === 0) ? (py + dist * ry) : (px + dist * rx);
+      wallX -= Math.floor(wallX);
+
+      let texX = Math.floor(wallX * TEX);
+      if ((side === 0 && rx > 0) || (side === 1 && ry < 0)) {
+        texX = TEX - texX - 1;
+      }
+      if (texX < 0) texX = 0;
+      else if (texX > TEX - 1) texX = TEX - 1;
+
+      // shade level (distance fog + side darkening)
+      let lum = dist * 0.085;
+      if (side === 1) lum += 0.30;
+      let level = (lum * SHADES) | 0;
+      if (level > SHADES - 1) level = SHADES - 1;
+      if (level < 0) level = 0;
+
+      const texels = textures[tile][level];
+
+      // project onto screen
+      const lineH = h / dist;
+      const top = (h - lineH) * 0.5;
+
+      let y0 = Math.floor(top);
+      let y1 = Math.floor(top + lineH);
+      if (y0 < 0) y0 = 0;
+      if (y1 > h) y1 = h;
+      if (y1 <= y0) continue;
+
+      const texStep = TEX / lineH;
+      let texPos = (y0 + 0.5 - top) * texStep;
+
+      for (let y = y0; y < y1; y++) {
+        let ty = texPos | 0;
+        texPos += texStep;
+        if (ty < 0) ty = 0;
+        else if (ty > TEX - 1) ty = TEX - 1;
+        frameBuf[y * w + x] = texels[ty * TEX + texX];
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    drawCrosshair(w, h);
+    drawMinimap(w, h);
+  }
+
+  /* ================= crosshair ================= */
+  function drawCrosshair(w, h) {
+    const cx = Math.floor(w / 2) + 0.5;
+    const cy = Math.floor(h / 2) + 0.5;
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - 7, cy); ctx.lineTo(cx - 2, cy);
+    ctx.moveTo(cx + 2, cy); ctx.lineTo(cx + 7, cy);
+    ctx.moveTo(cx, cy - 7); ctx.lineTo(cx, cy - 2);
+    ctx.moveTo(cx, cy + 2); ctx.lineTo(cx, cy + 7);
+    ctx.stroke();
+  }
+
+  /* ================= minimap ================= */
+  function drawMinimap(w, h) {
+    const maxSide = Math.min(190, Math.floor(Math.min(w, h) * 0.30));
+    const cell = Math.max(3, Math.floor(maxSide / Math.max(MAP_W, MAP_H)));
+    const size = cell * Math.max(MAP_W, MAP_H);
+    const ox = w - size - 12;
+    const oy = 12;
+
+    ctx.save();
+
+    ctx.beginPath();
+    ctx.rect(ox, oy, size, size);
+    ctx.clip();
+
+    ctx.fillStyle = 'rgba(8,10,14,0.85)';
+    ctx.fillRect(ox, oy, size, size);
+
+    for (let y = 0; y < MAP_H; y++) {
+      const row = MAP[y];
+      for (let x = 0; x < MAP_W; x++) {
+        const ch = row.charAt(x);
+        if (ch === '.') continue;
+        ctx.fillStyle = MM_COLORS[ch] || '#888888';
+        ctx.fillRect(ox + x * cell, oy + y * cell, cell, cell);
+      }
+    }
+
+    const mx = ox + pos.x * cell;
+    const my = oy + pos.y * cell;
+    const ang = Math.atan2(dir.y, dir.x);
+
+    // field-of-view cone
+    ctx.beginPath();
+    ctx.moveTo(mx, my);
+    ctx.arc(mx, my, cell * 5, ang - HALF_FOV, ang + HALF_FOV);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255,220,90,0.15)';
+    ctx.fill();
+
+    // player dot
+    ctx.beginPath();
+    ctx.arc(mx, my, Math.max(2, cell * 0.32), 0, Math.PI * 2);
+    ctx.fillStyle = '#ffd93b';
+    ctx.fill();
+
+    // facing line
+    ctx.beginPath();
+    ctx.moveTo(mx, my);
+    ctx.lineTo(mx + dir.x * cell * 1.6, my + dir.y * cell * 1.6);
+    ctx.strokeStyle = '#ffd93b';
+    ctx.lineWidth = Math.max(1, cell * 0.15);
+    ctx.stroke();
+
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.30)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ox + 1, oy + 1, size - 2, size - 2);
+  }
+
+  /* ================= main loop ================= */
+  let last = performance.now();
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+
+    let dt = (now - last) / 1000;
+    last = now;
+    if (!(dt > 0)) dt = 0;
+    if (dt > 0.1) dt = 0.1;
+
+    try {
+      update(dt);
+      render();
+    } catch (err) {
+      showError(err && err.message ? err.message : String(err));
+    }
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

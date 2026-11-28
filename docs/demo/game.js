@@ -33,11 +33,12 @@ class Game extends GameCore {
 
         const cols = 190
         const rows = 100
-        const fatness = 10
+        const fatness = 1
         //1000x1000
+        this.draw_extra_fat = []
         const draw =/**@param {CanvasRenderingContext2D} ctx */ (ctx) => {
             ctx.save()
-            ctx.scale(fatness, fatness)
+            // ctx.scale(fatness, fatness)
             for (let i = 0; i < game.grid.length; i++) {
                 for (let j = 0; j < game.grid[0].length; j++) {
                     const value = game.grid[i][j]
@@ -47,6 +48,7 @@ class Game extends GameCore {
 
                 }
             }
+            this.draw_extra_fat.forEach(x => x(ctx))
             ctx.restore()
         }
         const ddd = { draw }
@@ -62,7 +64,8 @@ class Game extends GameCore {
         this.w.make_button_on_screen_scroll_world_with_wheel(i)
         this.add_drawable(this.w)
         this.w.add_drawable(ddd)
-
+        this.w.worldRect.stretch(0.1, 0.1)
+        this.w.worldRect.topleftat(0, 0)
         this.cellular = (minimumNeighboursNeeded = 5) => {
             this.grid = MM.cellularAutomata(this.grid, { minimumNeighboursNeeded })
         }
@@ -230,7 +233,7 @@ class Game extends GameCore {
         }
 
         const buttonMall = this.buttonMall = new Malleable()
-        const lowerRect = new Rect(0, 0, this.WIDTH, this.HEIGHT - rows * fatness).untangle()
+        const lowerRect = new Rect(0, 0, this.WIDTH, 80).untangle()
         lowerRect.stretch(.9, .7)
         lowerRect.bottomat(this.HEIGHT)
         const wanted = [
@@ -260,8 +263,165 @@ class Game extends GameCore {
             }))
         const ICB = buttonMall.find(x => x.txt == "infiniteConway")
         this.add_drawable(buttonMall, 6)
+
+
+        this.movement()
     }
     //#endregion
+
+
+    async movement() {
+        const grid = this.grid
+        const arr = () => this.grid.map((x, i) => x.map((v, j) => [i, j, v]))
+
+        const player = this.player = {
+            x: .5, y: .5, ang: 0,
+            // vx: 0, vy: 0,
+            speed: 4 / 1000,
+            turnSpeed: 3 / 1000,
+        }
+        const draw = /**@param {CanvasRenderingContext2D} ctx*/(ctx) => {
+            ctx.beginPath()
+            ctx.arc(player.x, player.y, 0.2, 0, TWOPI)
+            ctx.fillStyle = "blue"
+            ctx.fill()
+            ctx.beginPath()
+            ctx.moveTo(player.x, player.y)
+            const raylength = 50
+            ctx.lineTo(player.x + raylength * Math.cos(player.ang), player.y + raylength * Math.sin(player.ang))
+            ctx.strokeStyle = "blue"
+            ctx.lineWidth = 0.01
+            ctx.stroke()
+        }
+
+        this.draw_extra_fat.push(draw)
+
+
+        player.reset = () => {
+            const good = arr().find(x => x[2])
+            player.x = good[0] + .5
+            player.y = good[1] + .5
+        }
+
+
+
+        const tankControls = (dt) => {
+            const h = this.keyboarder.held
+            const velAng = h.a && !h.d ? -1 : h.d && !h.a ? 1 : 0
+            if (velAng)
+                player.ang += player.turnSpeed * dt * velAng
+            let vel = h.w && !h.s ? 1 : h.s && !h.w ? -1 : 0
+            if (!vel) return
+            const { x, y, ang, speed } = player
+            const nx = x + Math.cos(ang) * speed * dt * vel
+            const ny = y + Math.sin(ang) * speed * dt * vel
+            const [ix, iy] = [nx, ny].map(Math.floor)
+            if (this.grid[iy] === undefined) return
+            if (this.grid[iy][ix] === undefined) return
+            if (this.grid[iy][ix]) return
+            player.x = nx
+            player.y = ny
+
+        }
+
+        const WASDcontrols = (dt) => {
+            const h = this.keyboarder.held
+            let vx = h.a && !h.d ? -1 : h.d && !h.a ? 1 : 0
+            let vy = h.w && !h.s ? -1 : h.s && !h.w ? 1 : 0
+            if (!vx && !vy) return
+            if (vx && vy) {
+                vx /= Math.SQRT2
+                vy /= Math.SQRT2
+            }
+            const { x, y, ang, speed } = player
+            const nx = x + vx * speed * dt
+            const ny = y + vy * speed * dt
+            const [ix, iy] = [nx, ny].map(Math.floor)
+            if (this.grid[iy][ix]) return
+            player.x = nx
+            player.y = ny
+        }
+
+        this.extras_on_update.push(tankControls)
+
+        const dot = (ctx, x, y, color = "purple", radius = 0.1) => {
+            ctx.beginPath()
+            ctx.fillStyle = color
+            ctx.arc(x, y, radius, 0, TWOPI)
+            ctx.fill()
+        }
+
+
+        const g = this.g = (i, j) => {
+            const grid = this.grid
+            return grid[j] !== undefined && grid[j][i] !== undefined && grid[j][i]
+        }
+        const otherG = (j, i) => g(i, j)
+        const TWOSEVENTY = 3 * NINETYDEG
+        const cast = this.cast = (ctx, angleAdditional = 0) => {
+            const limit = 200
+            if (this.keyboarder.held.q) {
+                const www = this.w.worldToScreenV(player)
+                player.ang = Math.atan2(this.mouser.y - www.y, this.mouser.x - www.x)
+            }
+            player.ang = player.ang % TWOPI
+            if (player.ang < 0) player.ang += TWOPI
+            const { x, y } = player
+            let ang = player.ang + angleAdditional
+            ang = ((ang % TWOPI) + TWOPI) % TWOPI
+            const tan = Math.tan(ang)
+            let HD, VD, HP, VP, HS, VS, HW, VW, HR, VR
+            {//horizontal
+                const dy = y % 1 - (ang > PI) //correct for negatives
+                const dx = dy / tan
+                HD = [dx, dy] //distance to closest hit
+                HP = [x + dx, y + dy] //coordinates of closest hit
+                HS = ang > PI ? [-1 / tan, -1] : [1 / tan, 1]  //vector to next hit
+                let k = -1
+                while (k++ < limit) {
+                    HW = [HP[0] + HS[0] * k, HP[1] + HS[1] * k] //where it hits the closest
+                    if (g(...HW.map(Math.floor))) break
+                }
+                HR = [HW[0] - x, HW[1] - y] //vector towards the ray's hit
+            }
+            {
+                //vertical
+                const dx = x % 1 - (NINETYDEG < ang && ang < TWOSEVENTY) //correct for negatives
+                const dy = dx * tan
+                VD = [dx, dy]
+                VP = [x + dx, y + dy]
+                VS = NINETYDEG < ang && ang < TWOSEVENTY ? [-1, -tan] : [1, tan]
+                let k = -1
+                while (k++ < limit) {
+                    VW = [VP[0] + VS[0] * k, VP[1] + VS[1] * k] //where it hits the closest
+                    if (g(...VW.map(Math.floor))) break
+                }
+                VR = [VW[0] - x, VW[1] - y]
+            }
+
+            const found = this.found =
+                (HR[0] ** 2 + HR[1] ** 2 < VR[0] ** 2 + VR[1] ** 2)
+                    ?
+                    HW
+                    :
+                    VW
+            // dot(ctx, ...HW, "green")
+            // dot(ctx, ...VW, "yellow")
+            if (found) {
+                dot(ctx, ...found, "purple")
+                ctx.moveTo(...found)
+            }
+
+            if (Math.abs(tan) > 1) { //H is closer
+                //no need to loop like this
+            } else { //V is closer
+            }
+        }
+        this.draw_extra_fat.push(cast)
+
+
+    }
+
 
     //#region update_more
     update_more(dt) {
