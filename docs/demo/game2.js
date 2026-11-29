@@ -30,7 +30,7 @@ class Game extends GameCore {
     //#region initialize_more
     initialize_more() { }
     settings = {
-        FOV: 60,
+        FOV: 80,
         GRANULARITY: .04,
         viewWidth: 1400,
         viewHeight: 1080,
