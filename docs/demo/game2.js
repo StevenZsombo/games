@@ -258,18 +258,16 @@ class Game extends GameCore {
             const i = r.lastIndex[0]
             const j = r.lastIndex[1]
             let h = screenHeight / r.dist / Math.cos(diffRadians[k])
-            if (h < 0) h = 0
+            if (h < 0) continue
             let cellHeight = gridHeights ? gridHeights[j][i] : 1
             let cellBase = gridBases ? gridBases[j][i] : 0
             let img = gridImages?.[i]?.[j]
             if (img) {
                 if (Array.isArray(img)) img = img[+r.isHorizontal]
                 const sourceX = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
-                const needsToBeMirrored =
-                    r.isHorizontal ? (NINETYDEG < ang && ang < 3 * NINETYDEG) : (ang < Math.PI)
                 ctx.drawImage(
                     img,
-                    (needsToBeMirrored ? 1 - sourceX : sourceX) * img.width,
+                    (r.flipped ? 1 - sourceX : sourceX) * img.width,
                     0,
                     img.width * stripeRatio * (1 + CORRECTIONPIXELRATIO),
                     img.height,
@@ -298,15 +296,17 @@ class Game extends GameCore {
         const EPSILON = 1e-10
         angle = angle - Math.floor(angle / TWOPI) * TWOPI
         const tan = Math.tan(angle)
-        let hClosestVector, vClosestVector, hClosestPos, vClosestPos, hStep, vStep, hHitPos, vHitPos, hHitVector, vHitVector, hHit, vHit, hDist, vDist
+        let hClosestVector, vClosestVector, hClosestPos, vClosestPos, hStep, vStep, hHitPos, vHitPos, hHitVector, vHitVector, hHit, vHit, hDist, vDist, hFlipped, vFlipped
         const hIndicesList = []
         const vIndicesList = []
         //horizontal
-        const hdy = (angle > PI) ? -(y % 1) : (1 - (y % 1))
+        hFlipped = angle < PI
+        const hdy = hFlipped ? (1 - (y % 1)) : -(y % 1)
         const hdx = hdy / tan
         hClosestVector = [hdx, hdy] //distance to closest hit
         hClosestPos = [x + hdx, y + hdy] //coordinates of closest hit
-        hStep = angle > PI ? [-1 / tan, -1] : [1 / tan, 1]  //vector to next hit
+        hStep = hFlipped ? [1 / tan, 1] : [-1 / tan, -1]
+        // hStep = angle > PI ? [-1 / tan, -1] : [1 / tan, 1]  //vector to next hit
         let hk = -1 + EPSILON
         while (hk++ < limit) {
             hHitPos = [hClosestPos[0] + hStep[0] * hk, hClosestPos[1] + hStep[1] * hk] //where it hits the closest
@@ -318,11 +318,12 @@ class Game extends GameCore {
         hHitVector = [hHitPos[0] - x, hHitPos[1] - y] //vector towards the ray's hit
         hDist = Math.hypot(...hHitVector)
         //vertical
-        const vdx = (NINETYDEG < angle && angle < TWOSEVENTY) ? -(x % 1) : (1 - (x % 1))
+        vFlipped = NINETYDEG < angle && angle < TWOSEVENTY
+        const vdx = vFlipped ? -(x % 1) : (1 - (x % 1))
         const vdy = vdx * tan
         vClosestVector = [vdx, vdy]
         vClosestPos = [x + vdx, y + vdy]
-        vStep = NINETYDEG < angle && angle < TWOSEVENTY ? [-1, -tan] : [1, tan]
+        vStep = vFlipped ? [-1, -tan] : [1, tan]
         let vk = -1 + EPSILON
         while (vk++ < limit) {
             vHitPos = [vClosestPos[0] + vStep[0] * vk, vClosestPos[1] + vStep[1] * vk] //where it hits the closest
@@ -335,14 +336,19 @@ class Game extends GameCore {
         vDist = Math.hypot(...vHitVector)
 
         const hit = vHit || hHit
-        const [pos, vector, dist, isHorizontal, indicesList]
+        const [pos, vector, dist, isHorizontal, indicesList, flipped]
             = vDist < hDist
                 ?
-                [vHitPos, vHitVector, vDist, true, vIndicesList]
+                [vHitPos, vHitVector, vDist, true, vIndicesList, vFlipped]
                 :
-                [hHitPos, hHitVector, hDist, false, hIndicesList]
+                [hHitPos, hHitVector, hDist, false, hIndicesList, hFlipped]
 
-        return { hit, pos, vector, dist, isHorizontal, indicesList, angle, lastIndex: indicesList.at(-1) }
+        return {
+            hit, pos, vector, dist,
+            isHorizontal, indicesList,
+            flipped, angle,
+            lastIndex: indicesList.at(-1)
+        }
     }
 
 
