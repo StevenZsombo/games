@@ -157,6 +157,11 @@ class Game extends GameCore {
         this.add_drawable(this.viewer)
         this.initRaycast()
         this.viewer.add_drawable({ draw: ctx => this.raycastView(ctx) })
+        this.viewer.add_drawable({
+            draw: ctx => dot(ctx, this.viewer.worldRect.cx, this.viewer.worldRect.cy,
+                "black", 10
+            )
+        }, 8)
         this.viewer.screenRect.rightat(this.WIDTH)
         const sr = this.viewer.screenRect
         let lastX = null
@@ -262,7 +267,24 @@ class Game extends GameCore {
             s.y -= dy * dt * s.speed / mag
         }
         s.z = -.5
-        this.keyboarder.on_keyupDict["q"] = () => { s.speed *= -1 }
+        this.keyboarder.on_keyupDict["x"] = () => { s.speed *= -1 }
+
+        this.keyboarder.on_keyupDict["q"] = () => {
+            const r = this.raycast(0)
+            //shorten the ray by a wee bit
+            let ray = r.vector.slice()
+            const mag = Math.hypot(...ray)
+            ray = ray.map(x => x * 0.1 / mag) //reverse and short
+            const [i, j] = r.pos.map((x, i) => x - ray[i]).map(Math.floor)
+            if (((this.player.x | 0) == i) && ((this.player.y | 0) == j)) return
+            this.grid[j][i] = true
+        }
+
+        this.keyboarder.on_keyupDict["e"] = () => {
+            const r = this.raycast(0)
+            const [j, i] = r.lastIndex
+            this.grid[j][i] = false
+        }
     }
     spritesAsArray() { return [...this.sprites] }
     drawSprite(ctx, sprite, grid, x, y, angle, {
@@ -444,12 +466,13 @@ class Game extends GameCore {
                 [vHitPos, vHitVector, vDist, true, vIndicesList, vFlipped]
                 :
                 [hHitPos, hHitVector, hDist, false, hIndicesList, hFlipped]
-
         return {
             hit, pos, vector, dist,
             isHorizontal, indicesList,
             flipped, angle,
-            lastIndex: indicesList.at(-1)
+            lastIndex: indicesList.at(-1),
+            hIndicesList,
+            vIndicesList
         }
     }
 
