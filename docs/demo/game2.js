@@ -254,7 +254,6 @@ class Game extends GameCore {
         for (let k = 0; k < anglesToCast.length; k++) {
             const r = Game._raycast(grid, x, y, anglesToCast[k])
             if (!r.hit) continue
-            const ang = r.angle
             const i = r.lastIndex[0]
             const j = r.lastIndex[1]
             let h = screenHeight / r.dist / Math.cos(diffRadians[k])
