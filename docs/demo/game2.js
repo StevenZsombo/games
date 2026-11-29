@@ -30,67 +30,384 @@ class Game extends GameCore {
     //#region initialize_more
     initialize_more() { }
     settings = {
-        FOV: 45,
-        GRANULARITY: 0.1,
+        FOV: 60,
+        GRANULARITY: .1,
         viewWidth: 1400,
-        viewHeight: 1000,
+        viewHeight: 1080,
         mapRows: 50,
         mapCols: 50,
         playerBaseSpeed: 2.5 / 1000,
         playerSprintSpedd: 10 / 1000,
         playerTurnSpeed: 2.5 / 1000,
-        horizontalColor:,
-        verticalColor:,
+        mouseTurnSpeed: 2 / 1000,
+        mousePitchSpeed: 1,
+        horizontalColor: "hsl(120 60% 30%)",
+        verticalColor: "hsl(120 60% 40%)",
+        tankControls: true,
+        minimapFollowsPlayer: true,
+        guidance: "Edit this JSON then Ctrl+Enter"
+
     }
 
     async initialize_async() {
-        this.bsp = MM.bsp({ cols: mapCols, rows: mapRows, iterations: 8, minSize: 5 })
-        this.grid = this.bsp.gridWithWallsTrue
         this.player = {
             x: .5, y: .5, ang: 0,
             speed: this.settings.playerBaseSpeed,
             baseSpeed: this.settings.playerBaseSpeed,
             sprintSpeed: this.settings.playerSprintSpedd,
-            turnSpeed: this.settings.playerTurnSpeed
+            turnSpeed: this.settings.playerTurnSpeed,
+            reset: function () {
+                const good = game.arr().find(x => !x[2])
+                this.x = good[0] + .5
+                this.y = good[1] + .5
+            },
+            pitch: 0,
+        }
+        this.arr = () => this.grid.flatMap((x, i) => x.map((v, j) => [j, i, v]))
+        this.createMap = () => {
+            this.bsp = MM.bsp({ cols: this.settings.mapCols, rows: this.settings.mapRows, iterations: 8, minSize: 5 })
+            this.grid = this.bsp.gridWithWallsTrue
+            this.player.reset()
+            this.gridBases = this.grid.map(x => x.map(_ => 0))
+            this.gridHeights = this.grid.map(x => x.map(_ => 1))
+            this.gridHues = this.grid.map(x => x.map(_ => 120))
+            this.gridColors = this.grid.map((x, i) => x.map((_, j) =>
+                [`hsl(${this.gridHues[j][i]} 50% 30%)`, `hsl(${this.gridHues[j][i]} 50% 40%)`]))
+        }
+        this.refreshHue = (j, i) => {
+            this.gridColors[j][i] =
+                [`hsl(${this.gridHues[j][i]} 50% 30%)`, `hsl(${this.gridHues[j][i]} 50% 40%)`]
+        }
+        this.createMap()
+
+
+        this.keyboarder.on_keyupDict["y"] = async () => {
+            const copy = { ...this.settings }
+            await GameEffects.editJSON(this.settings)
+            if (this.settings.mapCols != copy.mapCols || this.settings.mapRows != copy.mapRows)
+                this.createMap()
         }
 
 
+        this.framerate.button.centeratX(this.WIDTH - this.framerate.button.centerX)
+        this.minimap = new GameWorld(new Rect(0, 0, 50, 50))
+        this.minimap.screenRect.resize(500, 500)
+        this.minimap.screenRect.topleftat(0, 0)
+        this.minimap.screenRect = Button.fromRect(this.minimap.screenRect)
+        this.minimap.make_button_on_screen_scroll_world_with_wheel(this.minimap.screenRect)
+        this.minimap.make_button_on_screen_drag_world(this.minimap.screenRect)
+        this.minimap.worldRect.stretch(.3, .3)
+        this.minimap.screenRect.on_click = () => {
+            this.settings.minimapFollowsPlayer = false
+        }
+        this.minimap.screenRect.on_release = () => {
+            this.settings.minimapFollowsPlayer = true
+        }
+        this.add_drawable(this.minimap, 7)
+        this.add_drawable(this.minimap.screenRect)
+        const dot = (ctx, x, y, color = "purple", radius = 0.1) => {
+            ctx.beginPath()
+            ctx.fillStyle = color
+            ctx.arc(x, y, radius, 0, TWOPI)
+            ctx.fill()
+        }
+        const drawMinimap =/**@param {CanvasRenderingContext2D} ctx */ (ctx, grid) => {
+            if (this.settings.minimapFollowsPlayer) {
+                this.minimap.worldRect.centeratV(this.player)
+            }
+            for (let i = 0; i < grid.length; i++) {
+                for (let j = 0; j < grid[0].length; j++) {
+                    const value = grid[i][j]
+                    if (typeof value === "string") ctx.fillStyle = value
+                    else ctx.fillStyle = value ? "black" : "white"
+                    ctx.fillRect(j, i, 1, 1)
+                }
+            }
+            dot(ctx, this.player.x, this.player.y, "blue", 0.2)
+            ctx.lineWidth = .05
+            ctx.beginPath()
+            ctx.moveTo(this.player.x, this.player.y)
+            ctx.lineTo(this.player.x + Math.cos(this.player.ang) * 50, this.player.y + Math.sin(this.player.ang) * 50)
+            ctx.strokeStyle = "blue"
+            ctx.stroke()
+            this.extraPoints?.forEach(x => dot(ctx, x[0], x[1], "green"))
+            this.extraPoints?.splice(0)
+        }
+        this.minimap.add_drawable({ draw: (ctx) => drawMinimap(ctx, this.grid) })
+
+        /**@type {GameWorld & {screenRect:Button}} */
+        this.viewer = new GameWorld(new Rect(0, 0, this.settings.viewWidth, this.settings.viewHeight))
+        this.viewer.screenRect = new Button({
+            x: 0, y: 0, width: this.settings.viewWidth, height: this.settings.viewHeight,
+            color: null, outline_color: "black", outline: 2,
+        })
+        this.add_drawable(this.viewer.screenRect)
+        this.add_drawable(this.viewer)
+        this.initRaycast()
+        this.viewer.add_drawable({ draw: ctx => this.raycastView(ctx) })
+        this.viewer.screenRect.rightat(this.WIDTH)
+        const sr = this.viewer.screenRect
+        let lastX = null
+        sr.on_click = () => {
+            this.canvas.requestPointerLock()
+                .then(() => this.settings.tankControls = false)
+                .catch(() => GameEffects.popup("can't enter pointerlock yet", { moreButtonSettings: { color: "red" } }))
+        }
+        sr.on_drag = ({ x }) => {
+            if (x == lastX) return
+            if (lastX === null) { return lastX = x }
+            const dx = x - lastX
+            this.player.ang += dx * this.settings.mouseTurnSpeed
+            lastX = x
+        }
+        sr.on_release = () => lastX = null
+        document.addEventListener("mousemove", e => {
+            if (document.pointerLockElement !== this.canvas) return
+            this.player.ang += e.movementX * this.settings.mouseTurnSpeed
+            this.player.pitch -= e.movementY * this.settings.mousePitchSpeed
+            const clampFactor = .8
+            this.player.pitch = MM.clamp(this.player.pitch,
+                -this.viewer.screenRect.height * clampFactor,
+                this.viewer.screenRect.height * clampFactor
+            )
+        })
+        document.addEventListener("pointerlockchange", () => {
+            if (document.pointerLockElement !== this.canvas) {
+                this.settings.tankControls = true
+            }
+        })
+
+        this.keyboarder.on_keyupDict["t"] = () => this.settings.tankControls = !this.settings.tankControls
+        this.keyboarder.on_keyupDict["f"] = () => MM.toggleFullscreen(true)
+        this.info = new Button({
+            width: 500, height: 500,
+            x: 20, y: this.HEIGHT - 500,
+            textSettings: { textAlign: "left", textBaseline: "bottom" },
+            transparent: true,
+            fontSize: 24,
+            dynamicText: () =>
+                `WASD - move\nT - tank controls ${this.settings.tankControls ? "ON" : "OFF"}`
+                + `\nY - settings\nMinimap can be dragged & zoomed\nDisplay can be clicked for pointerlock`
+                + "\n" + "x y ang".split(" ").flatMap(x => [x, ":", this.player[x].toPrecision(3), ","]).join("")
+                + "\nQE123"
+        })
+        this.add_drawable(this.info)
+
+        const keys = "WASDF".split("")
+        const basic = new Rect(0, this.HEIGHT - 80, 80, 80)
+        keys.forEach((x, i) => {
+            const b = Button.fromRect(basic)
+            b.move(i * b.width, 0)
+            b.txt = x
+            b.on_click = () => this.keyboarder.heldLower[x.toLowerCase()] = true
+            b.on_release = () => this.keyboarder.heldLower[x.toLowerCase()] = false
+            if (x == "F") b.on_release = () => MM.toggleFullscreen(true)
+            this.add_drawable(b)
+        })
+
     }
     //#endregion
+    initRaycast() {
+
+    }
+
+    static _raycastView(ctx, grid, x, y, angle, {
+        screenW = 1400, screenH = 1000,
+        FOV_DEGREES = 90, GRANUALITY_DEGREES = 0.1, CORRECTIONPIXELRATIO = 0.5,
+        hColor = "green", vColor = "darkgreen",
+        collectRaycastResults = false,
+        pitch = 0,
+        gridBases = null, //number grid, default 0
+        gridHeights = null, //number grid, default 1
+        gridColors = null, //[vert,hori] grid, default [vColor,hColor]
+    }) {
+        const collected = []
+        const diffDegrees = []
+        for (let kDEG = -FOV_DEGREES / 2; kDEG <= FOV_DEGREES / 2; kDEG += GRANUALITY_DEGREES)
+            diffDegrees.push(kDEG)
+        const diffRadians = diffDegrees.map(x => x * ONEDEG)
+        const anglesToCast = diffRadians.map(x => x + angle)
+        if (!anglesToCast.includes(0)) { anglesToCast.push(0); anglesToCast.sort((a, b) => a - b) }
+        const stripe = screenW / anglesToCast.length
+        const stripeCorrectedWidth = !CORRECTIONPIXELRATIO ? stripe : stripe * (1 + CORRECTIONPIXELRATIO)
+        const screenHeight = screenH
+        const centerY = screenH / 2 + pitch
+        const colorDefaults = [vColor, hColor]
+        for (let k = 0; k < anglesToCast.length; k++) {
+            const ang = anglesToCast[k]
+            const r = Game._raycast(grid, x, y, ang)
+            if (!r.hit) continue
+            const i = r.lastIndex[0]
+            const j = r.lastIndex[1]
+            ctx.fillStyle = (gridColors ? gridColors[j][i] : colorDefaults)[+r.isHorizontal]
+            let h = screenHeight / r.dist / Math.cos(diffRadians[k])
+            if (h < 0) h = 0
+            let cellHeight = gridHeights ? gridHeights[j][i] : 1
+            let cellBase = gridBases ? gridBases[j][i] : 0
+            ctx.fillRect(
+                stripe * k,
+                centerY - h * (cellHeight - 0.5),
+                stripeCorrectedWidth,
+                h * (cellHeight - cellBase)
+            )
+            collectRaycastResults && collected.push(r)
+        }
+        return { anglesDegrees: diffDegrees, anglesToCast, collected, stripe }
+    }
+
+    static _raycast(grid, x, y, angle, limit = 200) {
+        const TWOSEVENTY = 3 * NINETYDEG
+        const EPSILON = 1e-10
+        angle = angle - Math.floor(angle / TWOPI) * TWOPI
+        const tan = Math.tan(angle)
+        let hClosestVector, vClosestVector, hClosestPos, vClosestPos, hStep, vStep, hHitPos, vHitPos, hHitVector, vHitVector, hHit, vHit, hDist, vDist
+        const hIndicesList = []
+        const vIndicesList = []
+        //horizontal
+        const hdy = (angle > PI) ? -(y % 1) : (1 - (y % 1))
+        const hdx = hdy / tan
+        hClosestVector = [hdx, hdy] //distance to closest hit
+        hClosestPos = [x + hdx, y + hdy] //coordinates of closest hit
+        hStep = angle > PI ? [-1 / tan, -1] : [1 / tan, 1]  //vector to next hit
+        let hk = -1 + EPSILON
+        while (hk++ < limit) {
+            hHitPos = [hClosestPos[0] + hStep[0] * hk, hClosestPos[1] + hStep[1] * hk] //where it hits the closest
+            const [i, j] = hHitPos.map(Math.floor)
+            if (grid[j] == undefined || grid[j][i] == undefined) break
+            hIndicesList.push([j, i])
+            if (grid[j][i]) { hHit = true; break }
+        }
+        hHitVector = [hHitPos[0] - x, hHitPos[1] - y] //vector towards the ray's hit
+        hDist = Math.hypot(...hHitVector)
+        //vertical
+        const vdx = (NINETYDEG < angle && angle < TWOSEVENTY) ? -(x % 1) : (1 - (x % 1))
+        const vdy = vdx * tan
+        vClosestVector = [vdx, vdy]
+        vClosestPos = [x + vdx, y + vdy]
+        vStep = NINETYDEG < angle && angle < TWOSEVENTY ? [-1, -tan] : [1, tan]
+        let vk = -1 + EPSILON
+        while (vk++ < limit) {
+            vHitPos = [vClosestPos[0] + vStep[0] * vk, vClosestPos[1] + vStep[1] * vk] //where it hits the closest
+            const [i, j] = vHitPos.map(Math.floor)
+            if (grid[j] == undefined || grid[j][i] == undefined) break
+            vIndicesList.push([j, i])
+            if (grid[j][i]) { vHit = true; break }
+        }
+        vHitVector = [vHitPos[0] - x, vHitPos[1] - y]
+        vDist = Math.hypot(...vHitVector)
+
+        const hit = vHit || hHit
+        const [pos, vector, dist, isHorizontal, indicesList]
+            = vDist < hDist
+                ?
+                [vHitPos, vHitVector, vDist, true, vIndicesList]
+                :
+                [hHitPos, hHitVector, hDist, false, hIndicesList]
+
+        return { hit, pos, vector, dist, isHorizontal, indicesList, lastIndex: indicesList.at(-1) }
+    }
 
 
+    raycast(angleDiff = 0) {
+        return Game._raycast(this.grid, this.player.x, this.player.y, this.player.ang + angleDiff)
+    }
 
+    raycastView(ctx) {
+        const { FOV, GRANULARITY } = this.settings
+        const res = Game._raycastView(ctx, this.grid, this.player.x, this.player.y, this.player.ang,
+            {
+                screenW: this.viewer.screenRect.width,
+                screenH: this.viewer.screenRect.height,
+                FOV_DEGREES: this.settings.FOV,
+                GRANUALITY_DEGREES: this.settings.GRANULARITY,
+                collectRaycastResults: true,
+                hColor: this.settings.horizontalColor,
+                vColor: this.settings.verticalColor,
+                pitch: this.player.pitch,
+                gridBases: this.gridBases,
+                gridColors: this.gridColors,
+                gridHeights: this.gridHeights
+            }
+        )
+        this.extraPoints = res.collected?.map(x => x.pos)
+    }
 
-    g(j, i) {
-        return this.grid[j] !== undefined && this.grid[j][i] !== undefined && this.grid[j][i]
+    g(j, i, checkFor = true) {
+        return this.grid[j] !== undefined && this.grid[j][i] !== undefined && this.grid[j][i] == checkFor
     }
 
     //#region update_more
+
+    slidePlayerTo(nx, ny) {
+        const currentY = Math.floor(this.player.y)
+        const nextX = Math.floor(nx)
+        if (this.g(currentY, nextX, false)) this.player.x = nx
+        const currentX = Math.floor(this.player.x)
+        const nextY = Math.floor(ny)
+        if (this.g(nextY, currentX, false)) this.player.y = ny
+
+    }
     update_more(dt) {
+        this.godmode()
+        if (!this.player) return
         const h = this.keyboarder.heldLower
-        const velAng = h.a && !h.d ? -1 : h.d && !h.a ? 1 : 0
-        if (velAng)
-            player.ang += player.turnSpeed * dt * velAng
+        if (this.settings.tankControls) {
+            const velAng = h.a && !h.d ? -1 : h.d && !h.a ? 1 : 0
+            if (velAng)
+                this.player.ang += this.player.turnSpeed * dt * velAng
+        } else {
+            const wantToTurnTowardsAngle = h.a && !h.d ? -NINETYDEG : h.d && !h.a ? NINETYDEG : 0
+            if (wantToTurnTowardsAngle) {
+                const { x, y, ang, speed } = this.player
+                this.slidePlayerTo(
+                    x + Math.cos(wantToTurnTowardsAngle + ang) * speed * dt,
+                    y + Math.sin(wantToTurnTowardsAngle + ang) * speed * dt
+                )
+            }
+        }
         let vel = h.w && !h.s ? 1 : h.s && !h.w ? -1 : 0
         if (!vel) return
-        player.speed = (h.shift) ? player.sprintSpeed : player.baseSpeed
-        const { x, y, ang, speed } = player
+        this.player.speed = (h.shift) ? this.player.sprintSpeed : this.player.baseSpeed
+        const { x, y, ang, speed } = this.player
         const nx = x + Math.cos(ang) * speed * dt * vel
         const ny = y + Math.sin(ang) * speed * dt * vel
-        const [ipx, ipy] = [x, y].map(Math.floor)
-        const [ix, iy] = [nx, ny].map(Math.floor)
-
-        if (this.grid[iy] === undefined) return
-        if (this.grid[iy][ix] === undefined) return
-        if (this.grid[iy][ix]) return
-        player.x = nx
-        player.y = ny
+        this.slidePlayerTo(nx, ny)
 
 
 
     }
     //#endregion
 
+
+    godmode(dt) {
+        const h = this.keyboarder.heldLower
+        const r = this.raycast(0)
+        if (!r.hit) return
+        const [i, j] = r.lastIndex
+        if (h.q) {
+            this.gridBases[j][i] += 0.1
+            this.gridHeights[j][i] += 0.1
+        }
+        if (h.e) {
+            this.gridBases[j][i] -= 0.1
+            this.gridHeights[j][i] -= 0.1
+        }
+        if (h["1"]) {
+            this.gridHeights[j][i] += 0.1
+        }
+        if (h["2"]) {
+            this.gridHeights[j][i] -= 0.1
+        }
+        if (h["3"]) {
+            this.gridHues[j][i] += 1
+            this.refreshHue(j, i)
+        }
+        if (h["4"]) {
+            this.gridHues[j][i] += 10
+            this.refreshHue(j, i)
+        }
+
+    }
 
     //#region draw_more
     draw_more(screen) {

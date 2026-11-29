@@ -11,5 +11,6 @@
         "node_modules",
         "./sketch*.js",
         "*/zs/sketch*.js",
+        "*game.js"
     ]
 }
