@@ -68,10 +68,19 @@ const player = {
     color: "blue",
     vx: 0,
     vy: 0,
-    id: "GM"
+    id: "GM",
+    hostIsDisabled: false,
 }
 friends.set("GM", player)
 
+deactivateHost = () => {
+    player.hostIsDisabled = true
+    player.x = player.y = -1000
+}
+activateHost = () => {
+    player.hostIsDisabled = false
+    player.x = player.y = 250
+}
 
 const draw = (obj) => {
     ctx.beginPath()
@@ -218,6 +227,7 @@ const setSpeed = (obj, targetSpeed) => {
 }
 
 const stopOnBounds = (obj) => {
+    if (obj.hostIsDisabled) return
     if (obj.x < 0) { obj.x = 0 }
     if (obj.x > 500) { obj.x = 500 }
     if (obj.y < 0) { obj.y = 0 }
