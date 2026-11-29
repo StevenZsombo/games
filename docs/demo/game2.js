@@ -43,6 +43,8 @@ class Game extends GameCore {
         mousePitchSpeed: 1,
         horizontalColor: "hsl(120 60% 30%)",
         verticalColor: "hsl(120 60% 40%)",
+        floorColor: "gray",
+        skyColor: "lightblue",
         tankControls: true,
         minimapFollowsPlayer: true,
         guidance: "Edit this JSON then Ctrl+Enter"
@@ -220,6 +222,8 @@ class Game extends GameCore {
         gridBases = null, //number grid, default 0
         gridHeights = null, //number grid, default 1
         gridColors = null, //[vert,hori] grid, default [vColor,hColor]
+        floorColor = "lightgray",
+        skyColor = "lightblue",
     }) {
         const collected = []
         const diffDegrees = []
@@ -231,8 +235,12 @@ class Game extends GameCore {
         const stripe = screenW / anglesToCast.length
         const stripeCorrectedWidth = !CORRECTIONPIXELRATIO ? stripe : stripe * (1 + CORRECTIONPIXELRATIO)
         const screenHeight = screenH
-        const centerY = screenH / 2 + pitch
+        const horizon = screenH / 2 + pitch
         const colorDefaults = [vColor, hColor]
+        ctx.fillStyle = floorColor
+        ctx.fillRect(0, 0, screenW, screenH)
+        ctx.fillStyle = skyColor
+        ctx.fillRect(0, 0, screenW, horizon)
         for (let k = 0; k < anglesToCast.length; k++) {
             const ang = anglesToCast[k]
             const r = Game._raycast(grid, x, y, ang)
@@ -246,7 +254,7 @@ class Game extends GameCore {
             let cellBase = gridBases ? gridBases[j][i] : 0
             ctx.fillRect(
                 stripe * k,
-                centerY - h * (cellHeight - 0.5),
+                horizon - h * (cellHeight - 0.5),
                 stripeCorrectedWidth,
                 h * (cellHeight - cellBase)
             )
@@ -326,7 +334,9 @@ class Game extends GameCore {
                 pitch: this.player.pitch,
                 gridBases: this.gridBases,
                 gridColors: this.gridColors,
-                gridHeights: this.gridHeights
+                gridHeights: this.gridHeights,
+                skyColor: this.settings.skyColor,
+                floorColor: this.settings.floorColor,
             }
         )
         this.extraPoints = res.collected?.map(x => x.pos)
