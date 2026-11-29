@@ -31,7 +31,7 @@ class Game extends GameCore {
     initialize_more() { }
     settings = {
         FOV: 60,
-        GRANULARITY: .1,
+        GRANULARITY: .04,
         viewWidth: 1400,
         viewHeight: 1080,
         mapRows: 50,
@@ -191,7 +191,8 @@ class Game extends GameCore {
                 `WASD - move\nT - tank controls ${this.settings.tankControls ? "ON" : "OFF"}`
                 + `\nY - settings\nMinimap can be dragged & zoomed\nDisplay can be clicked for pointerlock`
                 + "\n" + "x y ang".split(" ").flatMap(x => [x, ":", this.player[x].toPrecision(3), ","]).join("")
-                + "\nQE123"
+                + `stripeW:${this.stripe}`
+                + "\n567890"
         })
         this.add_drawable(this.info)
 
@@ -207,12 +208,19 @@ class Game extends GameCore {
             this.add_drawable(b)
         })
 
+        this.keyboarder.on_keyupDict["g"] = () => this.settings.GRANULARITY = +prompt()
+        this.keyboarder.on_keyupDict["p"] = async () => {
+            const a = await cropper.filePicker()
+            game.gridImages = game.grid.map(x => x.map(_ => a))
+        }
+
+
     }
     //#endregion
     initRaycast() {
 
     }
-
+    //#region raycast
     static _raycastView(ctx, grid, x, y, angle, {
         screenW = 1400, screenH = 1000,
         FOV_DEGREES = 90, GRANUALITY_DEGREES = 0.1, CORRECTIONPIXELRATIO = 0.5,
@@ -222,6 +230,7 @@ class Game extends GameCore {
         gridBases = null, //number grid, default 0
         gridHeights = null, //number grid, default 1
         gridColors = null, //[vert,hori] grid, default [vColor,hColor]
+        gridImages = null, //Image or [vertImage,horiImage]
         floorColor = "lightgray",
         skyColor = "lightblue",
     }) {
@@ -230,9 +239,10 @@ class Game extends GameCore {
         for (let kDEG = -FOV_DEGREES / 2; kDEG <= FOV_DEGREES / 2; kDEG += GRANUALITY_DEGREES)
             diffDegrees.push(kDEG)
         const diffRadians = diffDegrees.map(x => x * ONEDEG)
-        const anglesToCast = diffRadians.map(x => x + angle)
+        const anglesToCast = diffRadians.map(x => x + angle) //period handled by raycaster
         if (!anglesToCast.includes(0)) { anglesToCast.push(0); anglesToCast.sort((a, b) => a - b) }
-        const stripe = screenW / anglesToCast.length
+        const stripeRatio = 1 / anglesToCast.length
+        const stripe = screenW * stripeRatio
         const stripeCorrectedWidth = !CORRECTIONPIXELRATIO ? stripe : stripe * (1 + CORRECTIONPIXELRATIO)
         const screenHeight = screenH
         const horizon = screenH / 2 + pitch
@@ -242,25 +252,45 @@ class Game extends GameCore {
         ctx.fillStyle = skyColor
         ctx.fillRect(0, 0, screenW, horizon)
         for (let k = 0; k < anglesToCast.length; k++) {
-            const ang = anglesToCast[k]
-            const r = Game._raycast(grid, x, y, ang)
+            const r = Game._raycast(grid, x, y, anglesToCast[k])
             if (!r.hit) continue
+            const ang = r.angle
             const i = r.lastIndex[0]
             const j = r.lastIndex[1]
-            ctx.fillStyle = (gridColors ? gridColors[j][i] : colorDefaults)[+r.isHorizontal]
             let h = screenHeight / r.dist / Math.cos(diffRadians[k])
             if (h < 0) h = 0
             let cellHeight = gridHeights ? gridHeights[j][i] : 1
             let cellBase = gridBases ? gridBases[j][i] : 0
-            ctx.fillRect(
-                stripe * k,
-                horizon - h * (cellHeight - 0.5),
-                stripeCorrectedWidth,
-                h * (cellHeight - cellBase)
-            )
+            let img = gridImages?.[i]?.[j]
+            if (img) {
+                if (Array.isArray(img)) img = img[+r.isHorizontal]
+                const sourceX = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
+                const needsToBeMirrored =
+                    r.isHorizontal ? (NINETYDEG < ang && ang < 3 * NINETYDEG) : (ang < Math.PI)
+                ctx.drawImage(
+                    img,
+                    (needsToBeMirrored ? 1 - sourceX : sourceX) * img.width,
+                    0,
+                    img.width * stripeRatio * (1 + CORRECTIONPIXELRATIO),
+                    img.height,
+                    stripe * k,
+                    horizon - h * (cellHeight - 0.5),
+                    stripeCorrectedWidth,
+                    h * (cellHeight - cellBase)
+
+                )
+            } else {
+                ctx.fillStyle = (gridColors ? gridColors[j][i] : colorDefaults)[+r.isHorizontal]
+                ctx.fillRect(
+                    stripe * k,
+                    horizon - h * (cellHeight - 0.5),
+                    stripeCorrectedWidth,
+                    h * (cellHeight - cellBase)
+                )
+            }
             collectRaycastResults && collected.push(r)
         }
-        return { anglesDegrees: diffDegrees, anglesToCast, collected, stripe }
+        return { diffDegrees, anglesToCast, collected, stripe }
     }
 
     static _raycast(grid, x, y, angle, limit = 200) {
@@ -312,7 +342,7 @@ class Game extends GameCore {
                 :
                 [hHitPos, hHitVector, hDist, false, hIndicesList]
 
-        return { hit, pos, vector, dist, isHorizontal, indicesList, lastIndex: indicesList.at(-1) }
+        return { hit, pos, vector, dist, isHorizontal, indicesList, angle, lastIndex: indicesList.at(-1) }
     }
 
 
@@ -335,13 +365,15 @@ class Game extends GameCore {
                 gridBases: this.gridBases,
                 gridColors: this.gridColors,
                 gridHeights: this.gridHeights,
+                gridImages: this.gridImages,
                 skyColor: this.settings.skyColor,
                 floorColor: this.settings.floorColor,
             }
         )
         this.extraPoints = res.collected?.map(x => x.pos)
+        this.stripe = res.stripe.toPrecision(3)
     }
-
+    //#endregion
     g(j, i, checkFor = true) {
         return this.grid[j] !== undefined && this.grid[j][i] !== undefined && this.grid[j][i] == checkFor
     }
@@ -394,25 +426,26 @@ class Game extends GameCore {
         const r = this.raycast(0)
         if (!r.hit) return
         const [i, j] = r.lastIndex
-        if (h.q) {
+
+        if (h["5"]) {
             this.gridBases[j][i] += 0.1
             this.gridHeights[j][i] += 0.1
         }
-        if (h.e) {
+        if (h["6"]) {
             this.gridBases[j][i] -= 0.1
             this.gridHeights[j][i] -= 0.1
         }
-        if (h["1"]) {
+        if (h["7"]) {
             this.gridHeights[j][i] += 0.1
         }
-        if (h["2"]) {
+        if (h["8"]) {
             this.gridHeights[j][i] -= 0.1
         }
-        if (h["3"]) {
+        if (h["9"]) {
             this.gridHues[j][i] += 1
             this.refreshHue(j, i)
         }
-        if (h["4"]) {
+        if (h["0"]) {
             this.gridHues[j][i] += 10
             this.refreshHue(j, i)
         }
