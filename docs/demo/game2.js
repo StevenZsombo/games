@@ -246,6 +246,7 @@ class Game extends GameCore {
                         screenW: this.viewer.screenRect.width,
                         screenH: this.viewer.screenRect.height,
                         pitch: this.player.pitch,
+                        FOV_DEGREES: this.settings.FOV
                     }
                 ))
         }
@@ -263,8 +264,10 @@ class Game extends GameCore {
             const dy = s.y - this.player.y
             const mag = Math.hypot(dx, dy)
             if (mag < .25) return
-            s.x -= dx * dt * s.speed / mag
-            s.y -= dy * dt * s.speed / mag
+            const ny = s.y - dy * dt * s.speed / mag
+            if (this.g(ny | 0, s.x | 0, false)) s.y = ny
+            const nx = s.x - dx * dt * s.speed / mag
+            if (this.g(s.y | 0, nx | 0, false)) s.x = nx
         }
         s.z = -.5
         this.keyboarder.on_keyupDict["x"] = () => { s.speed *= -1 }
@@ -292,10 +295,8 @@ class Game extends GameCore {
         pitch = 0, FOV_DEGREES = 80
     } = {}) {
         if (!sprite.img) return
-        const cxw = sprite.x + sprite.width / 2
-        const cyw = sprite.y + sprite.height / 2
-        const dx = cxw - x
-        const dy = cyw - y
+        const dx = sprite.x - x
+        const dy = sprite.y - y
         const atan = Math.atan2(dy, dx)
         let diff = atan - angle
         diff = diff - Math.floor(diff / TWOPI) * TWOPI
@@ -303,30 +304,35 @@ class Game extends GameCore {
         const halfFOV = FOV_DEGREES * ONEDEG / 2
         if (Math.abs(diff) > halfFOV) return
         const dist = Math.hypot(dx, dy)
-
-        const focal = (screenW / 2) / Math.tan(halfFOV)
+        const FOV_RADIANS = FOV_DEGREES * ONEDEG
+        const pixelsPerRadian = screenW / FOV_RADIANS
         const perp = dist * Math.cos(diff)
-        const w = (sprite.width * focal) / perp
-        const h = (sprite.height * focal) / perp
-        const cx = screenW / 2 + Math.tan(diff) * focal
-        const bottom = screenH / 2 + pitch + h / 2 - (sprite.z ?? 0) * h
+        const cx = screenW / 2 + diff * pixelsPerRadian
+        const w = (sprite.width / perp) * pixelsPerRadian
+        const h = (sprite.height * screenH) / perp
+
+        // image center sits at the horizon, offset by z
+        const centerY = screenH / 2 + pitch - (sprite.z ? sprite.z * h : 0)
+        const top = centerY - h / 2
+        const bottom = centerY + h / 2
+
         if (!this.rcRESULT) return
-        const corrected = this.rcRESULT.stripeCorrectedWidth
+        const corrected = 0 //this.rcRESULT.stripeCorrectedWidth
         const fullStartX = cx - w / 2
         const lowerBoundX = fullStartX - corrected
         const upperBoundX = fullStartX + w + corrected
         const needsToBeDrawn = this.rcRESULT.collected.filter(x =>
-            x.dist > dist && x.x >= lowerBoundX && x.x <= upperBoundX
+            x.perp > perp && //i dont know which one is right
+            x.dist > dist && //lol
+            x.x >= lowerBoundX && x.x <= upperBoundX
         )
+        // console.log(needsToBeDrawn.map(x => x.k))
         if (!needsToBeDrawn.length) return
-        //assume to be contiguous!
         const startX = needsToBeDrawn[0].x
         const endX = needsToBeDrawn.at(-1).x + corrected
-        // if (startX > fullStartX + w) return
-        // if (endX < fullStartX) return
         let startingPos = Math.max(startX, fullStartX)
         let endingPos = Math.min(endX, fullStartX + w)
-        if (endingPos < startingPos) return //how does this even happen?
+        if (endingPos < startingPos) return
         let remainingWidth = endingPos - startingPos
         const img = sprite.img
         ctx.drawImage(
@@ -336,7 +342,7 @@ class Game extends GameCore {
             remainingWidth / w * img.width,
             img.height,
             startingPos,
-            bottom - h,
+            top,
             remainingWidth,
             h
         )
@@ -380,7 +386,8 @@ class Game extends GameCore {
             if (!r.hit) continue
             const i = r.lastIndex[0]
             const j = r.lastIndex[1]
-            let h = screenHeight / r.dist / Math.cos(diffRadians[k])
+            const perp = r.dist * Math.cos(diffRadians[k])
+            let h = screenHeight / perp
             if (h < 0) continue
             let cellHeight = gridHeights ? gridHeights[j][i] : 1
             let cellBase = gridBases ? gridBases[j][i] : 0
@@ -410,6 +417,8 @@ class Game extends GameCore {
                 )
             }
             r.x = stripe * k
+            r.k = k
+            r.perp = perp
             collectRaycastResults && collected.push(r)
         }
         return { diffDegrees, anglesToCast, collected, stripe, stripeCorrectedWidth }
