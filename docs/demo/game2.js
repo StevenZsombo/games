@@ -32,12 +32,14 @@ class Game extends GameCore {
     settings = {
         FOV: 80,
         GRANULARITY: .04,
-        viewWidth: 1400,
+        CORRECTION: .5,
+        viewWidth: 1920,
         viewHeight: 1080,
         mapRows: 50,
         mapCols: 50,
         playerBaseSpeed: 2.5 / 1000,
-        playerSprintSpedd: 10 / 1000,
+        playerSprintSpeed: 10 / 1000,
+        playerCrawlSpeed: 0.5 / 1000,
         playerTurnSpeed: 2.5 / 1000,
         mouseTurnSpeed: 2 / 1000,
         mousePitchSpeed: 1,
@@ -56,7 +58,8 @@ class Game extends GameCore {
             x: .5, y: .5, ang: 0,
             speed: this.settings.playerBaseSpeed,
             baseSpeed: this.settings.playerBaseSpeed,
-            sprintSpeed: this.settings.playerSprintSpedd,
+            sprintSpeed: this.settings.playerSprintSpeed,
+            crawlSpeed: this.settings.playerCrawlSpeed,
             turnSpeed: this.settings.playerTurnSpeed,
             reset: function () {
                 const good = game.arr().find(x => !x[2])
@@ -88,6 +91,10 @@ class Game extends GameCore {
             await GameEffects.editJSON(this.settings)
             if (this.settings.mapCols != copy.mapCols || this.settings.mapRows != copy.mapRows)
                 this.createMap()
+            this.player.baseSpeed = this.settings.playerBaseSpeed
+            this.player.sprintSpeed = this.settings.playerSprintSpeed
+            this.player.crawlSpeed = this.settings.playerCrawlSpeed
+            this.player.turnSpeed = this.settings.playerTurnSpeed
         }
 
 
@@ -134,6 +141,9 @@ class Game extends GameCore {
             ctx.stroke()
             this.extraPoints?.forEach(x => dot(ctx, x[0], x[1], "green"))
             this.extraPoints?.splice(0)
+            this.sprites.forEach(s => {
+                dot(ctx, s.x, s.y, "red")
+            })
         }
         this.minimap.add_drawable({ draw: (ctx) => drawMinimap(ctx, this.grid) })
 
@@ -206,6 +216,7 @@ class Game extends GameCore {
             b.on_release = () => this.keyboarder.heldLower[x.toLowerCase()] = false
             if (x == "F") b.on_release = () => MM.toggleFullscreen(true)
             this.add_drawable(b)
+            b.isBlocking = true
         })
 
         this.keyboarder.on_keyupDict["g"] = () => this.settings.GRANULARITY = +prompt()
@@ -214,16 +225,107 @@ class Game extends GameCore {
             game.gridImages = game.grid.map(x => x.map(_ => a))
         }
 
-
+        await this.initSprites()
     }
     //#endregion
     initRaycast() {
 
     }
+
+    async initSprites() {
+        this.sprites = new Set()
+        const drawAllSprites = (ctx) => {
+            this.sprites.values().forEach(s =>
+                this.drawSprite(ctx, s, this.grid, this.player.x, this.player.y, this.player.ang,
+                    {
+                        screenW: this.viewer.screenRect.width,
+                        screenH: this.viewer.screenRect.height,
+                        pitch: this.player.pitch,
+                    }
+                ))
+        }
+        this.viewer.add_drawable({ draw: drawAllSprites }, 6) //above the stripes
+
+        const img = await Cropper.loadImagePromise("enemy.png")
+        const s = new Sprite(0, 0, .5, .5)
+        s.topleftatV(this.player)
+        s.img = img
+        this.sprites.add(s)
+        s.speed = 1 / 1000
+        s.update = (dt) => {
+            if (s.speed <= 0) return
+            const dx = s.x - this.player.x
+            const dy = s.y - this.player.y
+            const mag = Math.hypot(dx, dy)
+            if (mag < .25) return
+            s.x -= dx * dt * s.speed / mag
+            s.y -= dy * dt * s.speed / mag
+        }
+        s.z = -.5
+        this.keyboarder.on_keyupDict["q"] = () => { s.speed *= -1 }
+    }
+    spritesAsArray() { return [...this.sprites] }
+    drawSprite(ctx, sprite, grid, x, y, angle, {
+        screenW = 1920, screenH = 1080,
+        pitch = 0, FOV_DEGREES = 80
+    } = {}) {
+        if (!sprite.img) return
+        const cxw = sprite.x + sprite.width / 2
+        const cyw = sprite.y + sprite.height / 2
+        const dx = cxw - x
+        const dy = cyw - y
+        const atan = Math.atan2(dy, dx)
+        let diff = atan - angle
+        diff = diff - Math.floor(diff / TWOPI) * TWOPI
+        if (diff > Math.PI) diff -= TWOPI
+        const halfFOV = FOV_DEGREES * ONEDEG / 2
+        if (Math.abs(diff) > halfFOV) return
+        const dist = Math.hypot(dx, dy)
+
+        const focal = (screenW / 2) / Math.tan(halfFOV)
+        const perp = dist * Math.cos(diff)
+        const w = (sprite.width * focal) / perp
+        const h = (sprite.height * focal) / perp
+        const cx = screenW / 2 + Math.tan(diff) * focal
+        const bottom = screenH / 2 + pitch + h / 2 - (sprite.z ?? 0) * h
+        if (!this.rcRESULT) return
+        const corrected = this.rcRESULT.stripeCorrectedWidth
+        const fullStartX = cx - w / 2
+        const lowerBoundX = fullStartX - corrected
+        const upperBoundX = fullStartX + w + corrected
+        const needsToBeDrawn = this.rcRESULT.collected.filter(x =>
+            x.dist > dist && x.x >= lowerBoundX && x.x <= upperBoundX
+        )
+        if (!needsToBeDrawn.length) return
+        //assume to be contiguous!
+        const startX = needsToBeDrawn[0].x
+        const endX = needsToBeDrawn.at(-1).x + corrected
+        // if (startX > fullStartX + w) return
+        // if (endX < fullStartX) return
+        let startingPos = Math.max(startX, fullStartX)
+        let endingPos = Math.min(endX, fullStartX + w)
+        if (endingPos < startingPos) return //how does this even happen?
+        let remainingWidth = endingPos - startingPos
+        const img = sprite.img
+        ctx.drawImage(
+            img,
+            (startingPos - fullStartX) / w * img.width,
+            0,
+            remainingWidth / w * img.width,
+            img.height,
+            startingPos,
+            bottom - h,
+            remainingWidth,
+            h
+        )
+    }
+
+
+
     //#region raycast
     static _raycastView(ctx, grid, x, y, angle, {
-        screenW = 1400, screenH = 1000,
-        FOV_DEGREES = 90, GRANUALITY_DEGREES = 0.1, CORRECTIONPIXELRATIO = 0.5,
+        screenW = 1920, screenH = 1080,
+        FOV_DEGREES = 80, GRANUALITY_DEGREES = 0.1, CORRECTION = 0.5,
         hColor = "green", vColor = "darkgreen",
         collectRaycastResults = false,
         pitch = 0,
@@ -243,7 +345,7 @@ class Game extends GameCore {
         if (!anglesToCast.includes(0)) { anglesToCast.push(0); anglesToCast.sort((a, b) => a - b) }
         const stripeRatio = 1 / anglesToCast.length
         const stripe = screenW * stripeRatio
-        const stripeCorrectedWidth = !CORRECTIONPIXELRATIO ? stripe : stripe * (1 + CORRECTIONPIXELRATIO)
+        const stripeCorrectedWidth = !CORRECTION ? stripe : stripe * (1 + CORRECTION)
         const screenHeight = screenH
         const horizon = screenH / 2 + pitch
         const colorDefaults = [vColor, hColor]
@@ -268,7 +370,7 @@ class Game extends GameCore {
                     img,
                     (r.flipped ? 1 - sourceX : sourceX) * img.width,
                     0,
-                    img.width * stripeRatio * (1 + CORRECTIONPIXELRATIO),
+                    img.width * stripeRatio * (1 + CORRECTION),
                     img.height,
                     stripe * k,
                     horizon - h * (cellHeight - 0.5),
@@ -285,9 +387,10 @@ class Game extends GameCore {
                     h * (cellHeight - cellBase)
                 )
             }
+            r.x = stripe * k
             collectRaycastResults && collected.push(r)
         }
-        return { diffDegrees, anglesToCast, collected, stripe }
+        return { diffDegrees, anglesToCast, collected, stripe, stripeCorrectedWidth }
     }
 
     static _raycast(grid, x, y, angle, limit = 200) {
@@ -363,6 +466,7 @@ class Game extends GameCore {
                 screenH: this.viewer.screenRect.height,
                 FOV_DEGREES: this.settings.FOV,
                 GRANUALITY_DEGREES: this.settings.GRANULARITY,
+                CORRECTION: this.settings.CORRECTION,
                 collectRaycastResults: true,
                 hColor: this.settings.horizontalColor,
                 vColor: this.settings.verticalColor,
@@ -377,6 +481,7 @@ class Game extends GameCore {
         )
         this.extraPoints = res.collected?.map(x => x.pos)
         this.stripe = res.stripe.toPrecision(3)
+        this.rcRESULT = res
     }
     //#endregion
     g(j, i, checkFor = true) {
@@ -395,6 +500,7 @@ class Game extends GameCore {
 
     }
     update_more(dt) {
+        this.sprites.forEach(s => s.update?.(dt))
         this.godmode()
         if (!this.player) return
         const h = this.keyboarder.heldLower
@@ -414,7 +520,7 @@ class Game extends GameCore {
         }
         let vel = h.w && !h.s ? 1 : h.s && !h.w ? -1 : 0
         if (!vel) return
-        this.player.speed = (h.shift) ? this.player.sprintSpeed : this.player.baseSpeed
+        this.player.speed = h[" "] ? this.player.crawlSpeed : (h.shift) ? this.player.sprintSpeed : this.player.baseSpeed
         const { x, y, ang, speed } = this.player
         const nx = x + Math.cos(ang) * speed * dt * vel
         const ny = y + Math.sin(ang) * speed * dt * vel
@@ -480,6 +586,13 @@ class Game extends GameCore {
 
     //
 } //this is the last closing brace for class Game
+
+
+class Sprite extends Rect {
+    img = null
+    z = 0
+
+}
 
 
 
