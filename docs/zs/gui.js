@@ -62,6 +62,8 @@ class Keyboarder {
 		this.keyBufferExpiration = 200 //milliseconds
 		this.held = {}
 		const held = this.held
+		this.heldLower = {}
+		const heldLower = this.heldLower
 		this.pressed = {}
 		const pressed = this.pressed
 		this.strokeBuffer = []
@@ -94,6 +96,7 @@ class Keyboarder {
 				this.on_keydown?.(e)
 				this.on_keydownDict[e.key]?.()
 			}
+			heldLower[e.key.toLowerCase()] = true
 			if (denybuttons) {
 				e.preventDefault()
 				e.stopPropagation()
@@ -104,6 +107,7 @@ class Keyboarder {
 			this.pressed[e.key] = false
 			this.on_keyup?.()
 			this.on_keyupDict[e.key]?.()
+			heldLower[e.key.toLowerCase()] = false
 			if (denybuttons) {
 				e.preventDefault()
 				e.stopPropagation()

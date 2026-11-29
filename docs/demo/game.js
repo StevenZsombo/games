@@ -59,7 +59,7 @@ class Game extends GameCore {
 
         this.w = new GameWorld(game.rect.copy)
         const i = Button.fromRect(game.rect.copy, { visible: false })
-        this.add_drawable(i)
+        this.add_drawable(i, 0)
         this.w.make_button_on_screen_drag_world(i)
         this.w.make_button_on_screen_scroll_world_with_wheel(i)
         this.add_drawable(this.w)
@@ -272,13 +272,15 @@ class Game extends GameCore {
 
     async movement() {
         const grid = this.grid
-        const arr = () => this.grid.map((x, i) => x.map((v, j) => [i, j, v]))
+        const arr = this.arr = () => this.grid.flatMap((x, i) => x.map((v, j) => [j, i, v]))
 
         const player = this.player = {
             x: .5, y: .5, ang: 0,
             // vx: 0, vy: 0,
-            speed: 4 / 1000,
-            turnSpeed: 3 / 1000,
+            speed: 2.5 / 1000,
+            baseSpeed: 2.5 / 1000,
+            sprintSpeed: 10 / 1000,
+            turnSpeed: 2.5 / 1000,
         }
         const draw = /**@param {CanvasRenderingContext2D} ctx*/(ctx) => {
             ctx.beginPath()
@@ -298,7 +300,7 @@ class Game extends GameCore {
 
 
         player.reset = () => {
-            const good = arr().find(x => x[2])
+            const good = arr().find(x => !x[2])
             player.x = good[0] + .5
             player.y = good[1] + .5
         }
@@ -306,12 +308,14 @@ class Game extends GameCore {
 
 
         const tankControls = (dt) => {
-            const h = this.keyboarder.held
+            const h = this.keyboarder.heldLower
+            //    "ADSW".split("").forEach(x => h[x.toLowerCase()] = h[x] || h[x.toLowerCase()])
             const velAng = h.a && !h.d ? -1 : h.d && !h.a ? 1 : 0
             if (velAng)
                 player.ang += player.turnSpeed * dt * velAng
             let vel = h.w && !h.s ? 1 : h.s && !h.w ? -1 : 0
             if (!vel) return
+            player.speed = (h.shift) ? player.sprintSpeed : player.baseSpeed
             const { x, y, ang, speed } = player
             const nx = x + Math.cos(ang) * speed * dt * vel
             const ny = y + Math.sin(ang) * speed * dt * vel
@@ -357,7 +361,7 @@ class Game extends GameCore {
             return grid[j] !== undefined && grid[j][i] !== undefined && grid[j][i]
         }
         const TWOSEVENTY = 3 * NINETYDEG
-        const cast = this.cast = (ctx, angleAdditional = 0) => {
+        const cast = this.cast = (ctx, angleAdditional = 0, index) => {
             const limit = 200
             const EPSILON = 1e-10
             if (this.keyboarder.held.q) {
@@ -401,12 +405,13 @@ class Game extends GameCore {
                 VR = [VW[0] - x, VW[1] - y]
             }
 
-            const found = this.found =
+            const [found, foundDistanceVector, isHori] =
                 (HR[0] ** 2 + HR[1] ** 2 < VR[0] ** 2 + VR[1] ** 2)
                     ?
-                    HW
+                    [HW, HR, true]
                     :
-                    VW
+                    [VW, VR, false]
+            this.found = found
             // dot(ctx, ...HW, "green")
             // dot(ctx, ...VW, "yellow")
             if (found) {
@@ -422,14 +427,63 @@ class Game extends GameCore {
                 //no need to loop like this
             } else { //V is closer
             }
+            const dist = Math.hypot(...foundDistanceVector)
+            this.cache[angleAdditional] = [dist, found, isHori, index]
+            return dist
         }
-        this.draw_extra_fat.push(cast)
-        const FOV = 30 * ONEDEG
-        const nrRays = 60
-        for (let angAdd = -FOV; angAdd <= FOV; angAdd += 2 * FOV / nrRays) {
-            this.draw_extra_fat.push(ctx => cast(ctx, angAdd))
+        this.cache = {}
+        // this.draw_extra_fat.push(cast)
+        const angles = this.angles = []
+        const FOV = 45
+        // const GRANULARITY = 0.1 //want 2*FOV/GRANULARITY = 1400 so
+        const GRANULARITY = 2 * FOV / 700
+        const CORRECTIONPIXELS = 0.5
+        for (let i = -FOV; i <= FOV; i += GRANULARITY) { angles.push(i * ONEDEG) }
+        angles.forEach((angAdd, i) => {
+            this.draw_extra_fat.push(ctx => cast(ctx, angAdd, i))
+        })
+        if (!angles.includes(0)) {
+            angles.push(0)
+            angles.sort()
         }
 
+
+
+        const bsp = MM.bsp({ cols: 50, rows: 50, iterations: 5 })
+        this.grid = bsp.gridWithWallsTrue
+        game.framerate.button.centeratX(this.WIDTH - game.framerate.button.centerX)
+
+        this.player.reset()
+
+        const vision = (ctx) => {
+            const width = this.tdb.width / this.angles.length
+            const correctedWidth = width + CORRECTIONPIXELS
+            const totalHeight = this.tdb.height
+            const height = this.tdb.height
+            const maxHeight = this.tdb.height
+            const center = this.tdb.width / 2
+            Object.entries(this.cache).forEach(([ang, [dist, found, isHori, index]]) => {
+                ctx.fillStyle = isHori ? "hsl(120 60% 30%)" : "hsl(120 60% 40%)"
+                let h = height / dist / Math.cos(ang)
+                if (h < 0) h = 0
+                if (h > maxHeight) h = maxHeight
+                ctx.fillRect(width * index, totalHeight * .5 - h / 2, correctedWidth, h)
+            })
+        }
+        const viewerButton = this.tdb = new Button({ width: 1400, height: 1000 })
+        viewerButton.topleftat(0, 0)
+        const threeDWorld = this.threeDWorld = new GameWorld(viewerButton)
+        viewerButton.rightat(this.rect.right)
+        viewerButton.color = null
+        threeDWorld.screenRect = viewerButton
+        viewerButton.isBlocking = true
+        Button.make_draggable(viewerButton)
+        const threeDDrawable = { draw: vision }
+        threeDWorld.add_drawable(threeDDrawable)
+        this.add_drawable(threeDWorld)
+        this.add_drawable(viewerButton, 2)
+
+        GameEffects.popup(`Screen pixels: ${viewerButton.width}, Drawn pixels: ${2 * FOV / GRANULARITY}`)
 
     }
 
