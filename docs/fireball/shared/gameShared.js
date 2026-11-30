@@ -146,6 +146,7 @@ class Player {
     /**@type {[number,number][]} - [id,tier or -1 for failure]*/
     accolades = []
     hp = RULES.START_HP
+    /**@type {[time:number,hp:number][]} */
     hpLog = []
     canPullFromGrimoire = true
     BACKUPcanPullFromGrimoire = true

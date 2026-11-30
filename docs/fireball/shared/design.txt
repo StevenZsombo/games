@@ -6,6 +6,8 @@ Targeting UI is unclear, players missed their shot targeting their spell (5 time
    Possible fix: strip UI (don't want to)
    Possible fix: just show a demo of how targeting works before starting the game (preferred)
    TODO: add grace on disconnect?
+   TODO: strip client's access to FILL_GRIMOIRE, retrieve picture data on wee.enter
+   DISCUSS
 Question vec9 picture was missing a part
    FIXED
 Spells would not return to the Grimoire (faulty early return)
@@ -15,7 +17,8 @@ Spells tiers would not reset upon returning to the Grimoire (???)
 Forgot to add hpLog to minimal save 
    FIXED
 No rendering pipeline for extracted/live hpLog data
-   TODO
+   DONE - now lives in sketchPlot window.hpLogPLOT. needs hpLog or the full save from the save
+   TODO - live rendering? (what even is the point?)
 Crowded picture
    FIXED (spell card size 400x200 -> 300x150, radius, fontSize lowered without touching GameWorld)
 Hard to find one's own spell

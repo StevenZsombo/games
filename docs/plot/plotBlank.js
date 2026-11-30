@@ -41,6 +41,41 @@ class Game extends GameCore {
         Object.assign(this, vars)
         Object.assign(window, vars)
 
+        const hpLogPLOT = (arr) => { //hpLog is [time,hp][]
+            if (arr.hpLog) arr = arr.hpLog
+            const colors = MM.getHSLrainbow(arr.length)
+            const startTime = Math.min(...arr.map(x => x.at(-1)[0][0]))
+            const endTime = Math.max(...arr.map(x => x.at(-1).at(-1)[0]))
+            const toMinutes = x => (x - startTime) / 1000 / 60
+            arr.forEach(([name, nameID, id, hp, hpLog], i) => {
+                const color = colors[i]
+                const extended = hpLog.concat([[endTime,
+                    // hpLog.at(-1)[1]
+                    hp
+                ]])
+                    .map(([time, hp]) => [toMinutes(time), hp])
+                const func = MM.brokenLineFunction(...extended.flat())
+                const highlightedPoints = extended
+                plt.pltMore.push({ color, func, highlightedPoints })
+                plt.highlightPointLabelFunction = (x, y) => `${y}`
+            })
+            plt.minX = -1
+            plt.maxX = toMinutes(endTime) + 1
+            plt.minY = -1
+            plt.maxY = 201
+            plt.dottingDistance = [1, 10]
+
+            const legend = Button.make_text_colored(new Button({ width: 500, height: 100 }))
+            legend.leftat(50)
+            legend.bottomat(this.rect.bottom)
+            legend.textSettings.textAlign = "left"
+            legend.textSettings.textBaseline = "bottom"
+            legend.txt = arr.map((x, i) => [x[0] + "\n", colors[i]])
+            this.add_drawable(legend, 6)
+            legend.transparent = true
+
+        }
+        window.hpLogPLOT = hpLogPLOT
 
 
     }

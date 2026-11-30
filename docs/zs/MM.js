@@ -38,8 +38,8 @@ class MM {
         return iterable.reduce((s, t) => s > t ? s : t)
     }
 
-    static toDP(x, sf = 3) {
-        return Math.round(x * 10 ** sf) / (10 ** sf)
+    static toDP(x, dp = 3) {
+        return Math.round(x * 10 ** dp) / (10 ** dp)
     }
     static midpoint(a, b) {
         return (a + b) / 2
@@ -380,6 +380,17 @@ class MM {
     }
     //#endregion
 
+    /**
+     * 
+     * @static
+     * @param {CanvasRenderingContext2D} screen 
+     * @param {[text:string, color:string]} textArrWithColor 
+     * @param {Rect} rect 
+     * @param {{ fontSize?: number; font?: string; fontEmphasis?: string; }} [param0={}] 
+     * @param {number} [param0.fontSize=12] 
+     * @param {string} [param0.font="mySerif"] 
+     * @param {string} [param0.fontEmphasis=""] 
+     */
     static drawTextColored(screen, textArrWithColor, rect,
         { fontSize = 12, font = "mySerif", fontEmphasis = "" } = {}) {
         screen.save()
@@ -1636,6 +1647,10 @@ class MM {
         return v < 0
             ? `rgb(255,${Math.floor(255 * (1 + v))},${Math.floor(255 * (1 + v))})`
             : `rgb(${Math.floor(255 * (1 - v))},${Math.floor(255 * (1 - v))},255)`
+    }
+
+    static getHSLrainbow(numberOfColors, { saturation = 75, lighting = 50, alpha = 1, hueOffset = 0 } = {}) {
+        return Array.from({ length: numberOfColors }, (_, i) => `hsl(${i / numberOfColors * 360 + hueOffset | 0} ${saturation}% ${lighting}%${alpha != 1 ? ` / ${alpha}` : ""})`)
     }
 
     /**@param {Array<Array<string>>} strArrArr  */
@@ -3267,10 +3282,16 @@ For complex output, best to avoid $ entirely and use \\text{} for text.`
         })
     }
 
-    static insistOnFullscreen(howmanytimes = 5) {
-        game.mouser.on_click_once = () => {
-            MM.toggleFullscreen(true)
-            if (--howmanytimes > 0) this.insistOnFullscreen(howmanytimes)
+    static async insistOnFullscreen(howmanytimes = 5) {
+        while (howmanytimes-- > 0) {
+            try {
+                await new Promise(resolve => {
+                    game.mouser.on_release_once = () => {
+                        MM.toggleFullscreen(true)
+                        resolve()
+                    }
+                })
+            } catch { }
         }
     }
 
