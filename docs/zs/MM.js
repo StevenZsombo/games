@@ -2036,6 +2036,7 @@ ${preTagAlso ? "<pre>" : ""}${html}${preTagAlso ? "</pre>" : ""}
      * @param {Boolean} [options.functions=[]]
      * @returns {string} JSON string with problematic values replaced by "@DOM", "@Circular", "@Excluded", or "@Error"
      * Thank you DeepSeek.
+     * @deprecated
      */
     static safeStringify(obj, { include = [], exclude = [], functions = false } = {}) {
         const keep = v => !v || typeof v !== 'object' ? true : exclude.some(c => v instanceof c) ? false : include.length ? include.some(c => v instanceof c) : true;
