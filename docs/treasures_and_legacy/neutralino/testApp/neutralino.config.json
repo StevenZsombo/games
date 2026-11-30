@@ -1,0 +1,40 @@
+{
+  "applicationId": "com.example.app",
+  "version": "1.0.0",
+  "defaultMode": "window",
+  "documentRoot": "/resources/",
+  "url": "/index.html",
+  "port": 8774,
+  "enableServer": true,
+  "enableNativeAPI": true,
+  "nativeAllowList": [
+    "app.*",
+    "events.*",
+    "os.*",
+	"filesystem.*",
+	"clipboard.*",
+	"window.*"
+  ],
+  "modes": {
+    "window": {
+      "title": "testApp",
+      "width": 800,
+      "height": 500,
+      "minWidth": 400,
+      "minHeight": 200,
+      "center": true,
+      "fullScreen": false,
+      "alwaysOnTop": true,
+      "enableInspector": true,
+      "borderless": false,
+      "maximize": false,
+      "hidden": false,
+      "resizable": true,
+      "exitProcessOnClose": false
+    }
+  },
+  "cli": {
+    "binaryName": "app",
+    "resourcesPath": "/resources/"
+  }
+}
