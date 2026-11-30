@@ -4,7 +4,7 @@ var RULES = {
     REVITALIZE_HP: 70, //can be oneshot by IX and X for the funnies (too mean-spirited?)
     REVITALIZE_TIMEOUT_SECONDS: 15, //short enough not to be punitive
     TARGETING_WINDOW_IMMUNITY_SECONDS: 30,
-    FIZZLE_AUTO_RETURN_WITHOUT_SERVER: false, //let teacher handle it!
+    FIZZLE_AUTO_RETURN_WITHOUT_SERVER: true, //let teacher handle it!
     FIZZLE_AUTO_RETURN_WITHOUT_SERVER_TIER_FUNCTION:
         (_) => 0, //for sake of simplicity?
     CLICK_COUNT_TO_ATTACK: 3,

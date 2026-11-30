@@ -449,7 +449,6 @@ class Game extends GameShared {
 
             }
         }
-        if (player.hp <= 0) return this.playerDowned(player)
         const str = `${player.person.name} took ${dmg} damage from ${RULES.SPELL_NAMES[spell.id]} ${RULES.TIER_STRINGS[spell.tier]} spell`
             + (spell.ownerHistory.at(-1) ?
                 ` of ${spell.ownerHistory.at(-1).person.name}`
@@ -479,6 +478,8 @@ class Game extends GameShared {
         if (RULES.ALLOW_PULLING_FROM_GRIMOIRE_AFTER_ANY_FIZZLE)
             player.canPullFromGrimoire = true
 
+
+        if (player.hp <= 0) return this.playerDowned(player) //calls sendBC anyways
         this.sendBC()
     }
 

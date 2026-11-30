@@ -1,11 +1,23 @@
+November 30:
+
+
+Found issues:
+Targeting UI is unclear, players missed their shot targeting the spell
+vec9 question picture was missing a part - FIXED
+Spells would not return to the Grimoire
+Spells tiers would not reset upon returning to the Grimoire
+Forgot to add hpLog to minimal save 
+MM.safeStringify yet again crashed the server. Minimal backups worked.
+   TODO: rewrite without the faulty method
+
+
+
+Before November 30:
+
 To improve:
-
 1. Rebalance HP system?
-
 2. Full autosave and load system. - Partially done
-
 3. Trails could wander, cards could float.
-
 4. Allow players to move themselves only? Then sync the shared space?
 
 
