@@ -31,8 +31,7 @@ class Game extends GameCore {
     initialize_more() { }
     settings = {
         FOV: 80,
-        GRANULARITY: .04,
-        CORRECTION: .5,
+        PIXELPERSTRIPE: 1,
         viewWidth: 1920,
         viewHeight: 1080,
         mapRows: 50,
@@ -224,7 +223,7 @@ class Game extends GameCore {
             b.isBlocking = true
         })
 
-        this.keyboarder.on_keyupDict["g"] = () => this.settings.GRANULARITY = +prompt()
+        this.keyboarder.on_keyupDict["g"] = () => this.settings.PIXELPERSTRIPE = +prompt()
         this.keyboarder.on_keyupDict["p"] = async () => {
             const a = await cropper.filePicker()
             game.gridImages = game.grid.map(x => x.map(_ => a))
@@ -317,10 +316,9 @@ class Game extends GameCore {
         const bottom = centerY + h / 2
 
         if (!this.rcRESULT) return
-        const corrected = 0 //this.rcRESULT.stripeCorrectedWidth
         const fullStartX = cx - w / 2
-        const lowerBoundX = fullStartX - corrected
-        const upperBoundX = fullStartX + w + corrected
+        const lowerBoundX = fullStartX
+        const upperBoundX = fullStartX + w
         const needsToBeDrawn = this.rcRESULT.collected.filter(x =>
             x.perp > perp && //i dont know which one is right
             x.dist > dist && //lol
@@ -329,7 +327,7 @@ class Game extends GameCore {
         // console.log(needsToBeDrawn.map(x => x.k))
         if (!needsToBeDrawn.length) return
         const startX = needsToBeDrawn[0].x
-        const endX = needsToBeDrawn.at(-1).x + corrected
+        const endX = needsToBeDrawn.at(-1).x
         let startingPos = Math.max(startX, fullStartX)
         let endingPos = Math.min(endX, fullStartX + w)
         if (endingPos < startingPos) return
@@ -350,10 +348,11 @@ class Game extends GameCore {
 
 
 
-    //#region raycast
+    //#region _raycastView
     static _raycastView(ctx, grid, x, y, angle, {
         screenW = 1920, screenH = 1080,
-        FOV_DEGREES = 80, GRANUALITY_DEGREES = 0.1, CORRECTION = 0.5,
+        FOV_DEGREES = 80,
+        PIXELPERSTRIPE = 1,
         hColor = "green", vColor = "darkgreen",
         collectRaycastResults = false,
         pitch = 0,
@@ -364,31 +363,26 @@ class Game extends GameCore {
         floorColor = "lightgray",
         skyColor = "lightblue",
     }) {
-        const collected = []
-        const diffDegrees = []
-        for (let kDEG = -FOV_DEGREES / 2; kDEG <= FOV_DEGREES / 2; kDEG += GRANUALITY_DEGREES)
-            diffDegrees.push(kDEG)
-        const diffRadians = diffDegrees.map(x => x * ONEDEG)
+        const collected = [] //return value (optional)
+        const rayCount = (screenW / PIXELPERSTRIPE) | 0
+        const FOV_RADIANS = FOV_DEGREES / 180 * Math.PI
+        const diffRadians = Array.from({ length: rayCount }, (_, i) =>
+            -FOV_RADIANS / 2 + (i / (rayCount - 1) * FOV_RADIANS))
         const anglesToCast = diffRadians.map(x => x + angle) //period handled by raycaster
-        if (!anglesToCast.includes(0)) { anglesToCast.push(0); anglesToCast.sort((a, b) => a - b) }
-        const stripeRatio = 1 / anglesToCast.length
-        const stripe = screenW * stripeRatio
-        const stripeCorrectedWidth = !CORRECTION ? stripe : stripe * (1 + CORRECTION)
-        const screenHeight = screenH
+        const stripe = PIXELPERSTRIPE
         const horizon = screenH / 2 + pitch
         const colorDefaults = [vColor, hColor]
         ctx.fillStyle = floorColor
         ctx.fillRect(0, 0, screenW, screenH)
         ctx.fillStyle = skyColor
         ctx.fillRect(0, 0, screenW, horizon)
-        for (let k = 0; k < anglesToCast.length; k++) {
+        for (let k = 0; k < rayCount; k++) {
             const r = Game._raycast(grid, x, y, anglesToCast[k])
             if (!r.hit) continue
             const i = r.lastIndex[0]
             const j = r.lastIndex[1]
             const perp = r.dist * Math.cos(diffRadians[k])
-            let h = screenHeight / perp
-            if (h < 0) continue
+            let h = screenH / perp
             let cellHeight = gridHeights ? gridHeights[j][i] : 1
             let cellBase = gridBases ? gridBases[j][i] : 0
             let img = gridImages?.[i]?.[j]
@@ -399,11 +393,11 @@ class Game extends GameCore {
                     img,
                     (r.flipped ? 1 - sourceX : sourceX) * img.width,
                     0,
-                    img.width * stripeRatio * (1 + CORRECTION),
+                    img.width / rayCount,
                     img.height,
                     stripe * k,
                     horizon - h * (cellHeight - 0.5),
-                    stripeCorrectedWidth,
+                    stripe,
                     h * (cellHeight - cellBase)
 
                 )
@@ -412,7 +406,7 @@ class Game extends GameCore {
                 ctx.fillRect(
                     stripe * k,
                     horizon - h * (cellHeight - 0.5),
-                    stripeCorrectedWidth,
+                    stripe,
                     h * (cellHeight - cellBase)
                 )
             }
@@ -421,9 +415,12 @@ class Game extends GameCore {
             r.perp = perp
             collectRaycastResults && collected.push(r)
         }
-        return { diffDegrees, anglesToCast, collected, stripe, stripeCorrectedWidth }
+        return { collected, anglesToCast, rayCount, stripe, diffRadians }
     }
+    //#endregion
 
+
+    //#region _raycast
     static _raycast(grid, x, y, angle, limit = 200) {
         const TWOSEVENTY = 3 * NINETYDEG
         const EPSILON = 1e-10
@@ -491,14 +488,12 @@ class Game extends GameCore {
     }
 
     raycastView(ctx) {
-        const { FOV, GRANULARITY } = this.settings
         const res = Game._raycastView(ctx, this.grid, this.player.x, this.player.y, this.player.ang,
             {
                 screenW: this.viewer.screenRect.width,
                 screenH: this.viewer.screenRect.height,
                 FOV_DEGREES: this.settings.FOV,
-                GRANUALITY_DEGREES: this.settings.GRANULARITY,
-                CORRECTION: this.settings.CORRECTION,
+                PIXELPERSTRIPE: this.settings.PIXELPERSTRIPE,
                 collectRaycastResults: true,
                 hColor: this.settings.horizontalColor,
                 vColor: this.settings.verticalColor,
@@ -613,6 +608,7 @@ class Game extends GameCore {
 
 
     }//#endregion
+
 
 
 

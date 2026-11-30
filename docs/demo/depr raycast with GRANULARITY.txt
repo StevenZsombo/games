@@ -1,0 +1,74 @@
+ /**@deprecated @ignore */
+    static DEPRrcv(ctx, grid, x, y, angle, {
+        screenW = 1920, screenH = 1080,
+        FOV_DEGREES = 80, GRANUALITY_DEGREES = 0.1,
+        CORRECTION = 0, //correction is bad, don't use it
+        hColor = "green", vColor = "darkgreen",
+        collectRaycastResults = false,
+        pitch = 0,
+        gridBases = null, //number grid, default 0
+        gridHeights = null, //number grid, default 1
+        gridColors = null, //[vert,hori] grid, default [vColor,hColor]
+        gridImages = null, //Image or [vertImage,horiImage]
+        floorColor = "lightgray",
+        skyColor = "lightblue",
+    }) {
+        const collected = []
+        const diffDegrees = []
+        for (let kDEG = -FOV_DEGREES / 2; kDEG <= FOV_DEGREES / 2; kDEG += GRANUALITY_DEGREES)
+            diffDegrees.push(kDEG)
+        const diffRadians = diffDegrees.map(x => x * ONEDEG)
+        const anglesToCast = diffRadians.map(x => x + angle) //period handled by raycaster
+        if (!anglesToCast.includes(0)) { anglesToCast.push(0); anglesToCast.sort((a, b) => a - b) }
+        const stripeRatio = 1 / anglesToCast.length
+        const stripe = screenW * stripeRatio
+        const stripeCorrectedWidth = !CORRECTION ? stripe : stripe * (1 + CORRECTION)
+        const screenHeight = screenH
+        const horizon = screenH / 2 + pitch
+        const colorDefaults = [vColor, hColor]
+        ctx.fillStyle = floorColor
+        ctx.fillRect(0, 0, screenW, screenH)
+        ctx.fillStyle = skyColor
+        ctx.fillRect(0, 0, screenW, horizon)
+        for (let k = 0; k < anglesToCast.length; k++) {
+            const r = Game._raycast(grid, x, y, anglesToCast[k])
+            if (!r.hit) continue
+            const i = r.lastIndex[0]
+            const j = r.lastIndex[1]
+            const perp = r.dist * Math.cos(diffRadians[k])
+            let h = screenHeight / perp
+            if (h < 0) continue
+            let cellHeight = gridHeights ? gridHeights[j][i] : 1
+            let cellBase = gridBases ? gridBases[j][i] : 0
+            let img = gridImages?.[i]?.[j]
+            if (img) {
+                if (Array.isArray(img)) img = img[+r.isHorizontal]
+                const sourceX = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
+                ctx.drawImage(
+                    img,
+                    (r.flipped ? 1 - sourceX : sourceX) * img.width,
+                    0,
+                    img.width * stripeRatio * (1 + CORRECTION),
+                    img.height,
+                    stripe * k,
+                    horizon - h * (cellHeight - 0.5),
+                    stripeCorrectedWidth,
+                    h * (cellHeight - cellBase)
+
+                )
+            } else {
+                ctx.fillStyle = (gridColors ? gridColors[j][i] : colorDefaults)[+r.isHorizontal]
+                ctx.fillRect(
+                    stripe * k,
+                    horizon - h * (cellHeight - 0.5),
+                    stripeCorrectedWidth,
+                    h * (cellHeight - cellBase)
+                )
+            }
+            r.x = stripe * k
+            r.k = k
+            r.perp = perp
+            collectRaycastResults && collected.push(r)
+        }
+        return { diffDegrees, anglesToCast, collected, stripe, stripeCorrectedWidth }
+    }
