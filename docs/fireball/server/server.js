@@ -410,7 +410,7 @@ class Game extends GameShared {
                 str: `${player.person.name} healed for ${RULES.HEAL_WHEN_PULLING_FROM_GRIMOIRE} HP by pulling a spell from the Grimoire.`,
                 type: "healFromGrimoire",
                 time: Date.now(),
-                player: player
+                player: player.id
             })
             if (player.hp > RULES.MAX_HP) player.hp = RULES.MAX_HP
             player.stampHP()
@@ -421,8 +421,8 @@ class Game extends GameShared {
         eventLog.push({
             str: `${player.person.name} pulled ${RULES.SPELL_NAMES[chosenSpell.id]} ${RULES.TIER_STRINGS[chosenSpell.tier]} from the Grimoire.`,
             type: "pullFromGrimoire",
-            player,
-            spell: chosenSpell,
+            player: player.id,
+            spell: chosenSpell.id,
             time: Date.now(),
         })
         this.sendBC()
@@ -474,8 +474,8 @@ class Game extends GameShared {
             str: str,
             attacker: spell.ownerHistory.at(-1),
             type: "spellFizzlesOn",
-            victim: player,
-            spell: spell,
+            victim: player.id,
+            spell: spell.id,
             dmg: dmg,
             time: Date.now(),
         })
@@ -501,7 +501,7 @@ class Game extends GameShared {
         player.totalKnockedDown += 1 //stats should not be part of state change.
         eventLog.push({
             str: `${player.person.name} downed for ${RULES.REVITALIZE_TIMEOUT_SECONDS} seconds.`,
-            player: player,
+            player: player.id,
             type: "playerDowned",
             time: Date.now(),
         })
@@ -539,7 +539,7 @@ class Game extends GameShared {
         )
         eventLog.push({
             str,
-            player,
+            player: player.id,
             type: "spellUpgradedByPlayer",
             heal,
             time: Date.now(),
@@ -557,8 +557,8 @@ class Game extends GameShared {
             }
             eventLog.push({
                 type: "outOfTargets",
-                player: player,
-                spell: spell,
+                player: player.id,
+                spell: spell.id,
                 time: Date.now(),
                 str: `${player.person.name}'s ${RULES.SPELL_NAMES[spell.id]} ${RULES.TIER_STRINGS[spell.tier]} has no targets available` +
                     (RULES.HEAL_WHEN_OUT_OF_TARGETS ? ` and is instead consumed for ${RULES.HEAL_WHEN_OUT_OF_TARGETS} HP.` : ".")
@@ -596,8 +596,8 @@ class Game extends GameShared {
                     //let it fizzle lol!
                     eventLog.push({
                         type: "failedTargeting",
-                        player: player,
-                        spell: player.wielding,
+                        player: player.id,
+                        spell: player.wielding.id,
                         str: `${player.person.name} failed targeting their newly upgraded spell, so it blew up in their own face.`,
                         time: Date.now(),
                     })
@@ -610,7 +610,7 @@ class Game extends GameShared {
                     eventLog.push({
                         str: `${player.person.name} is back in the game with ${RULES.REVITALIZE_HP} HP!`,
                         type: "revitalize",
-                        player: player,
+                        player: player.id,
                         time: Date.now(),
                     })
                     player.s.fighting.setAsCurrent()
@@ -666,9 +666,9 @@ class Game extends GameShared {
         attacker.targetingTimeLeft = 0
         eventLog.push({
             str: `${attacker.person.name} attacks ${defender.person.name} with a Tier ${RULES.TIER_STRINGS[spell.tier]} spell.`,
-            attacker,
-            defender,
-            spell,
+            attacker: attacker.id,
+            defende: defender.id,
+            spell: spell.id,
             type: "target",
             time: Date.now(),
         })
@@ -713,12 +713,23 @@ class Game extends GameShared {
         }
         */
     }
+    safeEventLog() {
+        return eventLog.map(e => {
+            const good = []
+            Object.entries(e).forEach(([k, v]) => {
+                if (v !== null && (typeof v === "object") || (typeof v === "function"))
+                    return console.error(k, v, e, "of eventLog is not primitive!")
+                good.push([k, v])
+            })
+            return Object.fromEntries(good)
+        })
+    }
     exportALL({ minimalOnly = false } = {}) {
         console.log("Attempting to save...")
         try {
             const objMin = {
                 eventLogStr: eventLog.map(x => x.str),
-                eventLogStrTypeTime: eventLog.map(x => [x.str, x.type, x.time]),
+                eventLog: this.safeEventLog(),
                 table: this.table.txt,
                 grimTable: this.grimTable.txt,
                 hpLog: Player.ALL.map(p => //don't concat anything in there.
