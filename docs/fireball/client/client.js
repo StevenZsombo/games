@@ -406,13 +406,18 @@ class Game extends GameShared {
                 if (!this.myself) return
                 const wielding = this.myself.wielding
                 if (!wielding) return
-                /*
-                wielding.mall.activate()
-                wielding.button.centerinRect(this.myself.button)
-                //is activated in refreshUI instead
-                */
+                const availableNonFullPlayers =
+                    [...Player.poolBANK.values()].filter(x =>
+                        x.targetable
+                        &&
+                        x !== this.myself
+                        &&
+                        x.actives.length < RULES.MAX_ACTIVES
+                        &&
+                        x.passives.length < RULES.MAX_PASSIVES
+                    )
+                const hasAvailableNonFullPlayers = !!availableNonFullPlayers.length
                 for (const player of Player.poolBANK.values()) {
-
                     const [txt, color] =
                         player === this.myself
                             ? [`Must fire within ${MM.toMMSS(this.myself.targetingTimeLeft)}`, `black`]
@@ -421,9 +426,13 @@ class Game extends GameShared {
                                 ? [`Can't target\n(seen spell already)`, "red"]
                                 : !player.targetable
                                     ? ["Can't target\n(temporarily untargetable)", "orange"]
-                                    : [`Click here ${RULES.CLICK_COUNT_TO_ATTACK -
-                                        player.button.___clickCount
-                                        } times to attack!`, "green"]
+                                    :
+                                    hasAvailableNonFullPlayers && player.actives.length >= RULES.MAX_ACTIVES && player.passives.length >= RULES.MAX_PASSIVES
+                                        ? ["Can't target\n(already has too many spells)", "orange"]
+                                        :
+                                        [`Click here ${RULES.CLICK_COUNT_TO_ATTACK -
+                                            player.button.___clickCount
+                                            } times to attack!`, "green"]
                     const bg = player.button.copyRect
                     bg.resize(player.button.width * 2.5, GRAPHICS.WIZARD_NAME_FONTSIZE * 1.5)
                     MM.fillRect(ctx, ...bg.XYWHarray, { color: "lightgray" })
@@ -529,7 +538,7 @@ class Game extends GameShared {
 
     async initWithStatesDiagnostic() {
         GameEffects.disconnectedIndicator()
-        
+
         if (RULES.SHOW_LAST_BC_TIME) {
             const lastBCtimeIndicator = this.lastBCtimeIndicator = new Button({ width: 300, height: 300, y: 0 })
             lastBCtimeIndicator.rightat(this.WIDTH - 10)
@@ -862,12 +871,6 @@ class Game extends GameShared {
     wieldedSpells = []
     refreshAnimations() {
         this.myself ??= this.pool(this.me)
-        //grim button - handled by .update()
-        // this.grim.txt =
-        // this.myself.canPullFromGrimoire
-        // `CLICK HERE TO\nPULL A SPELL\nFROM THE\nGRIMOIRE`
-        // this.grim.activeState = this.myself.canPullFromGrimoire
-        //cancel fullViewer if spell no longer active for whatever reason
         if ( //only happens if expired i think?
             this.ui.solving.isCurrent &&
             !this.myself.actives.includes(Spell.GRIMOIRE[this.spellIDCurrentlyBeingSolved])

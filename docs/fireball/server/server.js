@@ -639,20 +639,25 @@ class Game extends GameShared {
         const spell = attacker.wielding
         if (!spell) return (bpop(`BADNESS: target command from ${attacker.person.name} but not wielding any spell.`), "ERROR: INVALID REQUEST")
         if (attacker == defender) return `Can't target yourself, dummy.`
-        if (!defender) return `ERROR: Selected player somehow doesn't exist??`
-        if (!defender.targetable) return `Selected player cannot be attacked right now.`
-        if (defender.seen.includes(spell)) return `Selected player already seen that spell.`
+        if (!defender) return `ERROR: Selected player somehow doesn't exist??\nAsk the teacher for help.`
+        if (!defender.targetable) {
+            if (defender.s.downed.isCurrent) return `${defender.person.name} is downed and cannot be targeted.`
+            if (defender.s.spectating.isCurrent) return `${defender.person.name} is spectating and cannot be targeted.`
+            bpop(`Somehow ${defender.person.name} is untargetable?`)
+            return `ERROR: selected player is untargetable but not sure why.\nAsk the teacher for help`
+        }
+        if (defender.seen.includes(spell)) return `${defender.person.name} already already seen that spell and cannot be targeted.`
 
-        if (defender.actives.length == RULES.MAX_ACTIVES) {
-            if (defender.passives.length == RULES.MAX_PASSIVES
+        if (defender.actives.length >= RULES.MAX_ACTIVES) {
+            if (defender.passives.length >= RULES.MAX_PASSIVES
                 &&
                 !Player.ALL
                     .filter(x => x != attacker)
                     .filter(x => x.targetable)
                     .every(x =>
-                        x.actives.length == RULES.MAX_ACTIVES && x.passives.length == RULES.MAX_PASSIVES
+                        x.actives.length >= RULES.MAX_ACTIVES && x.passives.length >= RULES.MAX_PASSIVES
                     )
-            ) return `Selected player is not a valid target. They already have too many passive spells.`
+            ) return `${defender.person.name} already has too many passive spells and cannot be targeted.`
             //passive slot is easy to fill
             defender.passives.push(spell)
             spell.timeLeft = spell.timeLeft = RULES.TIME_FROM_TIER(spell.tier)
@@ -671,8 +676,10 @@ class Game extends GameShared {
         this.advanceQueue(attacker)
         this.sendBC()//why not?
         return `Succesfully attacked ${defender.person.name}.\nThey have ${MM.toMMSS(RULES.TIME_FROM_TIER(spell.tier))} to solve, or else they take ${RULES.DAMAGE_FROM_TIER(spell.tier)} damage.` //successful attack!
-
     }
+
+
+
     /**@param {Player} player */
     advanceQueue(player) {
         if (RULES.ALLOW_PULLING_FROM_GRIMOIRE_WHENEVER_EMPTY
@@ -713,7 +720,10 @@ class Game extends GameShared {
                 eventLogStr: eventLog.map(x => x.str),
                 eventLogStrTypeTime: eventLog.map(x => [x.str, x.type, x.time]),
                 table: this.table.txt,
-                grimTable: this.grimTable.txt
+                grimTable: this.grimTable.txt,
+                hpLog: Player.ALL.map(p => //don't concat anything in there.
+                    [p.person.name, p.person.nameID, p.id, p.hp, p.hpLog]),
+                time: Date.now(),
             }
             const minimalBackup =
                 JSON.stringify(objMin)
@@ -791,8 +801,6 @@ class Game extends GameShared {
                 x.totalUpgrades,
                 x.wielding?.id,
             ]),
-            hpLog: Player.ALL.map(p =>
-                [p.person.name, p.person.nameID, p.id, p.hpLog]),
             pingRecord: chat.pingRecord,
             pingStats: chat.getPingStats(),
             //TODO: create extraction for networking stuff
@@ -804,11 +812,22 @@ class Game extends GameShared {
             x.s.spectating.setAsCurrent()
             x.actives.length = 0
             x.passives.length = 0
+            x.wielding = null
             x.canPullFromGrimoire = false
             x.BACKUPcanPullFromGrimoire = false
         })
+        Spell.GRIMOIRE.forEach(x => {
+            x.unbind()
+            x.isInGrimoire = false
+            x.timeLeft = 1000 * 60 * 60 //an hour?
+        })
         chat.spam("serverpop", "Game has ended.")
-        gpop("Game has ended.\nNo exportALL was called yet.")
+        gpop("Game has ended.")
+        eventLog.push({
+            str: "The game has ended.",
+            time: Date.now(),
+            type: "endGame"
+        })
     }
 
 } //this is the last closing brace for class Game
