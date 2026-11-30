@@ -263,10 +263,17 @@ class Game extends GameCore {
             const dy = s.y - this.player.y
             const mag = Math.hypot(dx, dy)
             if (mag < .25) return
-            const ny = s.y - dy * dt * s.speed / mag
+            /*
             if (this.g(ny | 0, s.x | 0, false)) s.y = ny
             const nx = s.x - dx * dt * s.speed / mag
             if (this.g(s.y | 0, nx | 0, false)) s.x = nx
+            */
+            const radius = s.width / 2
+            const corners = [[radius, radius], [radius, -radius], [-radius, radius], [-radius, -radius]]
+            const ny = s.y - dy * dt * s.speed / mag
+            if (corners.every(x => this.g(ny + x[1] | 0, s.x + x[0] | 0, false))) s.y = ny
+            const nx = s.x - dx * dt * s.speed / mag
+            if (corners.every(x => this.g(s.y + x[1] | 0, nx + x[0] | 0, false))) s.x = nx
         }
         s.z = -.5
         this.keyboarder.on_keyupDict["x"] = () => { s.speed *= -1 }
