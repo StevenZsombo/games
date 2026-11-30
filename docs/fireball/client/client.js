@@ -64,7 +64,11 @@ class Game extends GameShared {
         wDiv.addLine("initBeautifulTrail")
 
         wDiv.addLine("\nREADY!")
-        setTimeout(wDiv.hide, 500)
+        setTimeout(() => {
+            wDiv.clear()
+            wDiv.addLine("Succesfully initialized!")
+            wDiv.hide()
+        }, 500)
 
     }
 
@@ -417,11 +421,11 @@ class Game extends GameShared {
                                 ? [`Can't target\n(seen spell already)`, "red"]
                                 : !player.targetable
                                     ? ["Can't target\n(temporarily untargetable)", "orange"]
-                                    : [`Click ${RULES.CLICK_COUNT_TO_ATTACK -
+                                    : [`Click here ${RULES.CLICK_COUNT_TO_ATTACK -
                                         player.button.___clickCount
                                         } times to attack!`, "green"]
                     const bg = player.button.copyRect
-                    bg.resize(player.button.width * 2, GRAPHICS.WIZARD_NAME_FONTSIZE * 1.5)
+                    bg.resize(player.button.width * 2.5, GRAPHICS.WIZARD_NAME_FONTSIZE * 1.5)
                     MM.fillRect(ctx, ...bg.XYWHarray, { color: "lightgray" })
                     MM.drawText(ctx, txt,
                         player.button,
@@ -524,6 +528,8 @@ class Game extends GameShared {
     }
 
     async initWithStatesDiagnostic() {
+        GameEffects.disconnectedIndicator()
+        
         if (RULES.SHOW_LAST_BC_TIME) {
             const lastBCtimeIndicator = this.lastBCtimeIndicator = new Button({ width: 300, height: 300, y: 0 })
             lastBCtimeIndicator.rightat(this.WIDTH - 10)
@@ -591,7 +597,6 @@ class Game extends GameShared {
                 ], { moreButtonSettings: { width: 350 } })
             }
         }
-        GameEffects.disconnectedIndicator()
     }
 
     async initWithStatesGrimButton() {

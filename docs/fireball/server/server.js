@@ -223,6 +223,11 @@ class Game extends GameShared {
                 [
                     `masterPause = ${this.masterPause}`, () => this.masterPause = !this.masterPause
                 ],
+                [
+                    "END GAME", () => GameEffects.dropDownBetter(
+                        [["No", () => { }], ["Yes", () => this.endGame()]]
+                    )
+                ],
                 /*
                 ["Reset all inactive tiers", () => Spell.GRIMOIRE.forEach(x => {
                     if (!x.isActive) x.tier = 0
@@ -232,13 +237,13 @@ class Game extends GameShared {
                         if (!x.isActive) x.isInGrimoire = true
                     })],
                 */
-                ["Spells/Players/Logs", () => GameEffects.dropDownBetter([
+                ["UI: Spells/Players/Logs", () => GameEffects.dropDownBetter([
                     [grimTable.visible ? "Hide spells" : "Show spells", () => grimTable.toggleActive()],
                     [table.visible ? "Hide players" : "Show players", () => table.toggleActive()],
                     [logWindow.visible ? "Hide logs" : "Show logs", () => logWindow.toggleActive()],
                 ])],
-                ["advanceQueue ALL", () => Player.ALL.map(p => this.advanceQueue(p))],
-                ["let pull all", () => Player.ALL.forEach(x => x.canPullFromGrimoire = true)],
+                ["D: advanceQueue ALL", () => Player.ALL.map(p => this.advanceQueue(p))],
+                ["D: let pull all", () => Player.ALL.forEach(x => x.canPullFromGrimoire = true)],
                 ["MASS EVAL", () => GameEffects.inputBoxFromRectPromise().then(
                     x => chat.spam("eval", x))],
                 ["Screenshot", () => game.once(() => Cropper.screenshot("fireball"))],
@@ -278,11 +283,17 @@ class Game extends GameShared {
         })
 
         chat.eggs("attempt", ([id, guess], person) => {
+            if (this.masterPause)
+                return {
+                    correct: false,
+                    reason: "Game is not running - your answer is ignored by the server."
+                }
             return this.attempt(Spell.GRIMOIRE[id], person.player, guess)
         })
 
         chat.eggs("pull",/**@param {Person} person */(_, person) => {
             if (!this.allowPullingFromGrimoire) return
+            if (this.masterPause) return
             if (!person.player.BACKUPcanPullFromGrimoire) return
             if (
                 person.player.canPullFromGrimoire
@@ -293,6 +304,7 @@ class Game extends GameShared {
         })
 
         chat.eggs("attack", (targetNameID, person) => {
+            if (this.masterPause) return "Game is not running."
             return this.target(
                 person.player,
                 Player.ALL.find(x => x.person.nameID == targetNameID)
@@ -697,13 +709,14 @@ class Game extends GameShared {
     exportALL({ minimalOnly = false } = {}) {
         console.log("Attempting to save...")
         try {
+            const objMin = {
+                eventLogStr: eventLog.map(x => x.str),
+                eventLogStrTypeTime: eventLog.map(x => [x.str, x.type, x.time]),
+                table: this.table.txt,
+                grimTable: this.grimTable.txt
+            }
             const minimalBackup =
-                JSON.stringify({
-                    eventLogStr: eventLog.map(x => x.str),
-                    eventLogStrTypeTime: eventLog.map(x => [x.str, x.type, x.time]),
-                    table: this.table.txt,
-                    grimTable: this.grimTable.txt,
-                })
+                JSON.stringify(objMin)
             if (minimalOnly) {
                 MM.localStorageBackup(MASTER.LOCALSTORAGE_KEY_MINIMAL, 5)
                 localStorage.setItem(MASTER.LOCALSTORAGE_KEY_MINIMAL, minimalBackup)
@@ -716,38 +729,87 @@ class Game extends GameShared {
                 )
             }
             catch { console.error("Failed to save minimal file") }
-            const str =
-                MM.safeStringify({
-                    BC: this.getBCdata(),
-                    grim: Spell.GRIMOIRE,
-                    players: Player.ALL,
-                    // chat: chat, //DONT EVER, IDIOT
-                    hpLog: Player.ALL.map(p =>
-                        [p.person.name, p.person.nameID, p.hpLog]),
-                    eventLog,
-                })
-            /*
             try {
-                console.log("Successful safeStringify!")
-                MM.localStorageBackup(MASTER.LOCALSTORAGE_KEY, 5)
-                console.log("Made backups")
-                localStorage.setItem(MASTER.LOCALSTORAGE_KEY, str)
-                console.log("Save to local successful!")
-            } catch { }
-            */
-            try {
+                const str =
+                    JSON.stringify({ ...(objMin ?? {}), ... this.getFullSaveData() })
+                console.log("Full save creation success.")
                 MM.downloadFile(
                     str, "fireball" + MM.dateAndTimeShort() + ".json"
                 )
                 console.log("Save to file successful!")
+                return str
             } catch { }
-            return str
         } catch (e) {
             console.error("Failed to export:", e)
             bpop(`Failed to export: ${e}`)
         }
     }
 
+    getFullSaveData() {
+        return {
+            BC: this.getBCdata(),
+            Spell_GRIMOIRE: Spell.GRIMOIRE.map(x =>
+                [
+                    x.id,
+                    x.tier,
+                    x.isActive,
+                    x.isBeingSolvedBy?.id,
+                    x.img,
+                    x.placeHistory,
+                    x.seenHistory.map(x => x.id),
+                    x.isInGrimoire,
+                    x.ownerHistory.map(x => x.id),
+                    x.pic,
+                    RULES.SPELL_NAMES[x.id],
+                    RULES.TIER_STRINGS[x.tier],
+                    x.timeLeft,
+                ]),
+            Player_ALL: Player.ALL.map(x => [
+                x.id,
+                x.person?.name,
+                x.nameID,
+                x.person?.nameID,
+                x.accolades,
+                x.actives.map(x => x.id),
+                x.passives.map(x => x.id),
+                x.canPullFromGrimoire,
+                x.downedTimeLeft,
+                x.getStateID?.(),
+                x.getStateInfo?.(),
+                x.hp,
+                x.hpLog,
+                x.owned?.map(x => x.id),
+                x.picID,
+                x.seen.map(x => x.id),
+                x.targetable,
+                x.targetingTimeLeft,
+                x.ticking,
+                x.totalDamageDealt,
+                x.totalDamageTaken,
+                x.totalHeal,
+                x.totalKnockedDown,
+                x.totalUpgrades,
+                x.wielding?.id,
+            ]),
+            hpLog: Player.ALL.map(p =>
+                [p.person.name, p.person.nameID, p.id, p.hpLog]),
+            pingRecord: chat.pingRecord,
+            pingStats: chat.getPingStats(),
+            //TODO: create extraction for networking stuff
+        }
+    }
+
+    endGame() {
+        Player.ALL.forEach(x => {
+            x.s.spectating.setAsCurrent()
+            x.actives.length = 0
+            x.passives.length = 0
+            x.canPullFromGrimoire = false
+            x.BACKUPcanPullFromGrimoire = false
+        })
+        chat.spam("serverpop", "Game has ended.")
+        gpop("Game has ended.\nNo exportALL was called yet.")
+    }
 
 } //this is the last closing brace for class Game
 

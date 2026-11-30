@@ -2,13 +2,38 @@ November 30:
 
 
 Found issues:
-Targeting UI is unclear, players missed their shot targeting the spell
-vec9 question picture was missing a part - FIXED
-Spells would not return to the Grimoire
-Spells tiers would not reset upon returning to the Grimoire
+Targeting UI is unclear, players missed their shot targeting their spell (5 times...)
+   Possible fix: strip UI (don't want to)
+   Possible fix: just show a demo of how targeting works before starting the game (preferred)
+   TODO: add grace on disconnect?
+vec9 question picture was missing a part
+   FIXED
+Spells would not return to the Grimoire (faulty early return)
+   FIXED
+Spells tiers would not reset upon returning to the Grimoire (???)
+   FIXED
 Forgot to add hpLog to minimal save 
+   FIXED
+No rendering pipeline for extracted/live hpLog data
+   TODO
 MM.safeStringify yet again crashed the server. Minimal backups worked.
-   TODO: rewrite without the faulty method
+   FIXED (?)
+Crowded picture
+   FIXED (spell card size 400x200 -> 300x150 without touching GameWorld)
+Hard to find one's own spell
+   I think it'd okay?
+   DISCUSS
+Closing popups was enabled, but students did not realize that
+   DISCUSS
+Available targets do not update. Not shooting quick enough might leave you without targets
+   TODO. Upgrading should be a victory. Out of targets should consume immediately.
+Did not clarify the spell limits. Ui does NOT display the spell limits.
+   DISCUSS
+   TODO
+Tablets had low framerate
+   TODO: add low spec mode via ?low
+There is "end of the game" state
+   TODO: have server deactivate all spells
 
 
 
