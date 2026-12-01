@@ -3,7 +3,6 @@ November 30:
 Found issues:
 
 Targeting UI is unclear, players missed their shot targeting their spell (5 times...)
-   Possible fix: strip UI (don't want to)
    Possible fix: just show a demo of how targeting works before starting the game (preferred)
    TODO: add grace on disconnect?
    TODO: strip client's access to FILL_GRIMOIRE, retrieve picture data on wee.enter
@@ -27,14 +26,17 @@ Hard to find one's own spell
 Closing popups was enabled, but students did not realize that
    DISCUSS
 Available targets do not update. Not shooting quick enough might leave you without targets
-   TODO. Upgrading should be a victory. Out of targets should consume immediately.
+   DON't: TODO. Upgrading should be a victory. Out of targets should consume immediately.
 Did not clarify the spell limits. Ui does NOT display the spell limits.
    DISCUSS
-   TODO
+   FIXED
 Tablets had low framerate
    TODO: add low spec mode via ?low
 There is no "end of the game" state
    FIXED: added game.endGame() to cancel all spells and pause timer
+
+No "blow up in your own face"
+   TODO return to grimoire instead
 
 
 Fixes (bugs):
