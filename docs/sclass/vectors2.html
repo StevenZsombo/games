@@ -55,9 +55,11 @@
       ctx.fillStyle = obj.color
       ctx.fill()
       ctx.moveTo(obj.x, obj.y)
+      /*
       const speed = getSpeed(obj)
       ctx.lineTo(obj.x + obj.radius * obj.vx / speed, obj.y + obj.radius * obj.vy / speed)
       ctx.stroke()
+      */
     }
 
     const move = (obj, dt) => {
@@ -79,7 +81,27 @@
       ctx.fillText("Lives: " + lives + " Score: " + score + " Wave: " + currentWave, 0, 24)
       ctx.fillText("Vectors demo game for G10S-class (Mr. Steven)", 0, 490)
     }
-
+    const collideWithEachOther = (e1, e2, dt) => {
+      if (e1 == e2) return
+      const dx = e1.x - e2.x
+      const dy = e1.y - e2.y
+      const dist = Math.hypot(dx, dy)
+      if (dist > e1.radius + e2.radius) return
+      const distAngle = Math.atan2(dy, dx)
+      const a1 = Math.atan2(e1.vy, e1.vx)
+      const a2 = Math.atan2(e2.vy, e2.vx)
+      const w1 = Math.cos(distAngle - a1) * getSpeed(e1)
+      const w2 = Math.cos(distAngle - a2) * getSpeed(e2)
+      e1.vx = e1.vx - (w1 - w2) * dx / dist
+      e1.vy = e1.vy - (w1 - w2) * dy / dist
+      e2.vx = e2.vx + (w1 - w2) * dx / dist
+      e2.vy = e2.vy + (w1 - w2) * dy / dist
+      do {
+        move(e1, 0.0001)
+        move(e2, 0.0001)
+      }
+      while (Math.hypot(e1.x - e2.x, e1.y - e2.y) <= e1.radius + e2.radius)
+    }
     const logic = (dt) => {
       inputs()
       setSpeed(player, 200)
@@ -88,6 +110,7 @@
       bullets.forEach((bullet) => { move(bullet, dt) })
       bullets.forEach(destroyOnBounds)
       enemies.forEach((enemy) => { move(enemy, dt) })
+      enemies.forEach(e1 => enemies.forEach(e2 => collideWithEachOther(e1, e2, dt)))
       enemies.forEach(bounceOnBounds)
       reload()
 
@@ -370,7 +393,8 @@
       r: makeRedEnemy, b: makeBrown, c: makeCyanEnemy, p: makePurpleEnemy, g: makeGreenEnemy, o: makeOrangeEnemy
     }
     const waves =
-      "r rr rrr brr bbrrr cccc ccccbrrr g ggrr ggccrr o oo oooooccc bbbrrr p pppp ppbb ppbbrr rcgpob ccggppoobb".split(" ").filter(x => x)
+      "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr r rr rrr brr bbrrr cccc ccccbrrr g ggrr ggccrr o oo oooooccc bbbrrr p pppp ppbb ppbbrr rcgpob ccggppoobb".split(" ").filter(x => x)
+    lives = 999
     let currentWave = 0
     const createMoreEnemiesByWaves = () => {
       const w = waves.shift()
