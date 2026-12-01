@@ -445,34 +445,28 @@ class Game extends GameShared {
         spell.unbind()
         player.actives = player.actives.filter(x => x !== spell)
         player.accolades.push([spell.id, -1]) //tier -1 means failure!
+        const lastOwner =
+            spell.placeHistory.at(-2) == -1//-1 means it came from the grimoire
+                ? null
+                : Player.ALL.find(x => x.id === spell.placeHistory.at(-1))
         spell.placeHistory.push(-1) //-1 means back to grimoire
         const dmg = RULES.DAMAGE_FROM_TIER(spell.tier)
         player.hp -= dmg
         player.totalDamageTaken += dmg //taken is always added to stats...
         if (!notAddedToStats) { //should exclude grimoire somehow
-            if (spell.placeHistory.at(-1) != -1) //find by id. ownerhistory is practically useless
-            {
-                const lastOwner = Player.ALL.find(x => x.id == spell.placeHistory.at(-1))
-                if (!lastOwner) {
-                    console.error("ERROR: last owner somehow does not exist")
-                    bpop(`Last owner of spell ${spell.id}:${spell.placeHistory} somehow does not exist`)
-                }
-                else { lastOwner.totalDamageDealt += dmg }
-
-            }
+            if (lastOwner) lastOwner.totalDamageDealt += dmg
         }
-        const str = `${player.person.name} took ${dmg} damage from ${RULES.SPELL_NAMES[spell.id]} ${RULES.TIER_STRINGS[spell.tier]} spell`
-            + (spell.ownerHistory.at(-1) ?
-                ` of ${spell.ownerHistory.at(-1).person.name}`
-                : ` from the Grimoire`)
-            + `.`
+        const str =
+            `${player.person.name} took ${dmg} damage from ${RULES.SPELL_NAMES[spell.id]} ${RULES.TIER_STRINGS[spell.tier]}` +
+            (lastOwner ? ` of ${lastOwner.person.name}.` : " they pulled from the Grimoire.")
+
         chat.spam("globalpop", str)
 
 
 
         eventLog.push({
             str: str,
-            attacker: spell.ownerHistory.at(-1),
+            attacker: spell.lastOwner?.id ?? -1,
             type: "spellFizzlesOn",
             victim: player.id,
             spell: spell.id,
