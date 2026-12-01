@@ -165,7 +165,7 @@ class Game extends GameCore {
         const sr = this.viewer.screenRect
         let lastX = null
         sr.on_click = () => {
-            this.canvas.requestPointerLock()
+            this.canvas.requestPointerLock?.()
                 .then(() => this.settings.tankControls = false)
                 .catch(() => GameEffects.popup("can't enter pointerlock yet", { moreButtonSettings: { color: "red" } }))
         }
