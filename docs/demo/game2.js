@@ -32,8 +32,8 @@ class Game extends GameCore {
     settings = {
         FOV: 80,
         PIXELPERSTRIPE: 1,
-        viewWidth: 1920,
-        viewHeight: 1080,
+        viewWidth: this.WIDTH,
+        viewHeight: this.HEIGHT,
         mapRows: 50,
         mapCols: 50,
         playerBaseSpeed: 2.5 / 1000,
@@ -145,7 +145,7 @@ class Game extends GameCore {
             })
         }
         this.minimap.add_drawable({ draw: (ctx) => drawMinimap(ctx, this.grid) })
-
+        if (location.search.includes("l")) this.minimap.interactable = this.minimap.visible = false
         /**@type {GameWorld & {screenRect:Button}} */
         this.viewer = new GameWorld(new Rect(0, 0, this.settings.viewWidth, this.settings.viewHeight))
         this.viewer.screenRect = new Button({
