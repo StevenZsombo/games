@@ -441,21 +441,21 @@ class Game extends GameShared {
     }
 
     /**@param {Spell} spell @param {Player} player */
-    spellFizzlesOn(spell, player, { notAddedToStats = false } = {}) {
+    spellFizzlesOn(spell, player) {
         spell.unbind()
         player.actives = player.actives.filter(x => x !== spell)
         player.accolades.push([spell.id, -1]) //tier -1 means failure!
         const lastOwner =
-            spell.placeHistory.at(-2) == -1//-1 means it came from the grimoire
+            spell.placeHistory.length < 2 //[-1] means it came from the grimoire
+                || spell.placeHistory.at(-2) == -1//-1 means it came from the grimoire
                 ? null
-                : Player.ALL.find(x => x.id === spell.placeHistory.at(-1))
+                : Player.ALL.find(x => x.id === spell.placeHistory.at(-2)) //null/undefined will fail this anyways
         spell.placeHistory.push(-1) //-1 means back to grimoire
         const dmg = RULES.DAMAGE_FROM_TIER(spell.tier)
         player.hp -= dmg
         player.totalDamageTaken += dmg //taken is always added to stats...
-        if (!notAddedToStats) { //should exclude grimoire somehow
-            if (lastOwner) lastOwner.totalDamageDealt += dmg
-        }
+        if (lastOwner) lastOwner.totalDamageDealt += dmg //excludes grimoire!
+
         const str =
             `${player.person.name} took ${dmg} damage from ${RULES.SPELL_NAMES[spell.id]} ${RULES.TIER_STRINGS[spell.tier]}` +
             (lastOwner ? ` of ${lastOwner.person.name}.` : " they pulled from the Grimoire.")
@@ -597,7 +597,7 @@ class Game extends GameShared {
                         str: `${player.person.name} failed targeting their newly upgraded spell, so it blew up in their own face.`,
                         time: Date.now(),
                     })
-                    this.spellFizzlesOn(player.wielding, player, { notAddedToStats: true })
+                    this.spellFizzlesOn(player.wielding, player)
                     player.s.fighting.setAsCurrent()
                     */
                     const spell = player.wielding
