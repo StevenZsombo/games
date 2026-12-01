@@ -156,9 +156,9 @@ class Game extends GameCore {
         this.add_drawable(this.viewer)
         this.initRaycast()
         this.viewer.add_drawable({ draw: ctx => this.raycastView(ctx) })
-        this.viewer.add_drawable({
+        this.viewer.add_drawable({ //crosshair
             draw: ctx => dot(ctx, this.viewer.worldRect.cx, this.viewer.worldRect.cy,
-                "black", 10
+                "black", 5
             )
         }, 8)
         this.viewer.screenRect.rightat(this.WIDTH)
@@ -168,7 +168,7 @@ class Game extends GameCore {
             this.canvas.requestPointerLock?.()
                 ?.then(() => this.settings.tankControls = false)
                 ?.catch(() => GameEffects.popup("can't enter pointerlock yet", { moreButtonSettings: { color: "red" } }))
-                
+
         }
         sr.on_drag = ({ x }) => {
             if (x == lastX) return
@@ -393,7 +393,7 @@ class Game extends GameCore {
             let h = screenH / perp
             let cellHeight = gridHeights ? gridHeights[j][i] : 1
             let cellBase = gridBases ? gridBases[j][i] : 0
-            let img = gridImages?.[i]?.[j]
+            let img = gridImages?.[j]?.[i]
             if (img) {
                 if (Array.isArray(img)) img = img[+r.isHorizontal]
                 const sourceX = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate

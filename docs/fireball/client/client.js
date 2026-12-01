@@ -68,6 +68,7 @@ class Game extends GameShared {
             wDiv.clear()
             wDiv.addLine("Succesfully initialized!")
             wDiv.hide()
+            RULES.DEMO_MODE && GameEffects.popup("Started in demo mode!", undefined, GameEffects.popupPRESETS.megaBlue)
         }, 500)
 
     }

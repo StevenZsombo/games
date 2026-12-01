@@ -341,6 +341,7 @@ class Game extends GameShared {
                 () => this.exportALL({ minimalOnly: true }), MASTER.AUTOSAVE_INTERVAL_MINIMAL)
 
 
+        RULES.DEMO_MODE && GameEffects.popup("Started in demo mode!", undefined, GameEffects.popupPRESETS.megaBlue)
 
 
     }
@@ -859,8 +860,14 @@ class Game extends GameShared {
 //#region dev options
 /// dev options dev.dev.dev.
 const dev = {
-    cheat: () => {
-        console.table(Spell.GRIMOIRE.map(x => [x.id, RULES.SPELL_NAMES[x.id], x.solution]))
+    // cheat: () => {        console.table(Spell.GRIMOIRE.map(x => [x.id, RULES.SPELL_NAMES[x.id], x.solution]))    },
+    n: findStr => Player.ALL.find(x => x.person.name.toLowerCase().startsWith(findStr.toLowerCase())),
+    s: idOrName => Spell.GRIMOIRE[typeof idOrName === "number" ? idOrName : RULES.SPELL_NAMES.findIndex(x => x.toLowerCase().startsWith(idOrName.toLowerCase()))],
+    POP: x => chat.spam("serverpop", x),
+    COUNTDOWN: (msg, seconds) => {
+        GameEffects.countdown(msg, seconds)
+        chat.spam("eval", `GameEffects.countdown("${msg}", ${seconds})`)
     },
+
 }/// end of dev
 

@@ -253,10 +253,10 @@ class Spell {
             const spell = new Spell()
             spell.id = Spell.GRIMOIRE.length // start with 0
             Spell.GRIMOIRE.push(spell)
-            spell.solution = solution
+            spell.solution = RULES.DEMO_MODE ? 3 : solution
             spell.bucket = bucket ?? 0
             //client won't receive? shouldn't? whatever. anticheat will take care of it!
-            spell.img = img
+            spell.img = RULES.DEMO_MODE ? null : img
             spell.pic = null //let init_shared take care of it
             spell.color = `hsl(${spell.id / arr.length * 360} 50% 50%)`
             spell.transColor = `hsl(${spell.id / arr.length * 360} 50% 50% / 0.75)`
