@@ -166,8 +166,9 @@ class Game extends GameCore {
         let lastX = null
         sr.on_click = () => {
             this.canvas.requestPointerLock?.()
-                .then(() => this.settings.tankControls = false)
-                .catch(() => GameEffects.popup("can't enter pointerlock yet", { moreButtonSettings: { color: "red" } }))
+                ?.then(() => this.settings.tankControls = false)
+                ?.catch(() => GameEffects.popup("can't enter pointerlock yet", { moreButtonSettings: { color: "red" } }))
+                
         }
         sr.on_drag = ({ x }) => {
             if (x == lastX) return
