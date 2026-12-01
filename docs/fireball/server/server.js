@@ -593,6 +593,8 @@ class Game extends GameShared {
             if (player.s.targeting.isCurrent) {
                 player.targetingTimeLeft -= dt
                 if (player.targetingTimeLeft <= 0) {
+
+                    /*
                     //let it fizzle lol!
                     eventLog.push({
                         type: "failedTargeting",
@@ -603,6 +605,20 @@ class Game extends GameShared {
                     })
                     this.spellFizzlesOn(player.wielding, player, { notAddedToStats: true })
                     player.s.fighting.setAsCurrent()
+                    */
+                    const spell = player.wielding
+                    eventLog.push({
+                        type: "didNotAttack",
+                        player: player.id,
+                        spell: player.wielding.id,
+                        str: `${player.person.name} did not attack with ${RULES.SPELL_NAMES[spell.id]} ${RULES.TIER_STRINGS[spell.tier]} so it returns to the Grimoire.`,
+                        time: Date.now(),
+                    })
+                    player.person.spam("serverpop",
+                        `You did not attack with ${RULES.SPELL_NAMES[spell.id]} ${RULES.TIER_STRINGS[spell.tier]} so it returns to the Grimoire.`
+                    )
+                    player.s.fighting.setAsCurrent()
+                    this.sendBC()
                 }
             } else if (player.s.downed.isCurrent) {
                 player.downedTimeLeft -= dt
