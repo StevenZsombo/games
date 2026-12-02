@@ -33,8 +33,53 @@ window.onkeyup = /** @param {KeyboardEvent} e */ (e) => {
 //#endregion
 
 
+
+
+
+
+
+
+
+const inputs = () => {
+    if (keysHeld.a && !keysHeld.d) {
+
+    }
+    else if (keysHeld.d && !keysHeld.a) {
+
+    }
+    else {
+
+    }
+    if (keysHeld.w && !keysHeld.s) {
+
+    }
+    else if (keysHeld.s && !keysHeld.w) {
+
+    }
+    else {
+
+    }
+    if (mouseHeld) {
+
+    }
+}
+
+const logic = () => {
+
+}
+const draw = () => {
+
+}
+
+
 //gameloop
+const now = () => { return performance.now() / 1000 }
 const gameloop = () => {
+
+    inputs()
+    logic()
+    draw()
+
     requestAnimationFrame(gameloop)
 }
 gameloop()
