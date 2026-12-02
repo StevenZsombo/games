@@ -56,6 +56,7 @@ var RULES = {
     POPUP_WINDOW_CLOSE_ON_RELEASE: true,
     BEAUTIFUL_TRAIL: true,
 
+    DEMO_MODE: true,
 
 }
 

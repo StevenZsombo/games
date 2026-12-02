@@ -50,8 +50,8 @@
     const draw = (obj) => {
       ctx.beginPath()
       ctx.arc(obj.x, obj.y, obj.radius, 0, 2 * Math.PI)
-      ctx.strokeStyle = "black"
-      ctx.stroke()
+      // ctx.strokeStyle = "black"
+      // ctx.stroke()
       ctx.fillStyle = obj.color
       ctx.fill()
       ctx.moveTo(obj.x, obj.y)
@@ -76,6 +76,7 @@
       draw(player)
       enemies.forEach(draw)
       bullets.forEach(draw)
+      particles.forEach(draw)
       ctx.fillStyle = "black"
       ctx.font = "24px Times"
       ctx.fillText("Lives: " + lives + " Score: " + score + " Wave: " + currentWave, 0, 24)
@@ -110,6 +111,7 @@
       bullets.forEach((bullet) => { move(bullet, dt) })
       bullets.forEach(destroyOnBounds)
       enemies.forEach((enemy) => { move(enemy, dt) })
+      particles.forEach((particle) => { move(particle, dt) })
       enemies.forEach(e1 => enemies.forEach(e2 => collideWithEachOther(e1, e2, dt)))
       enemies.forEach(bounceOnBounds)
       reload()
@@ -358,12 +360,34 @@
       if (enemy.hp <= 0) { die(enemy) }
       bullets.delete(bullet)
       if (enemy.on_hit) { enemy.on_hit() }
+      bleed(enemy)
       /* //kinda silly looking
       enemy.originalColor ??= enemy.color
       enemy.color = "white"
       setTimeout(() => { enemy.color = enemy.originalColor }, 1)
       */
     }
+    const particles = new Set()
+    const bleed = ({ x, y, color }) => {
+      Array(20).fill().forEach((z) => {
+        let vx = Math.random() * 100
+        if (Math.random() > .5) vx *= -1
+        let vy = Math.random() * 100
+        if (Math.random() > .5) vy *= -1
+        let lifeTime = 0.7
+        const particle = {
+          x, y, color, radius: 2, vx, vy,
+          on_move: (dt) => {
+            lifeTime -= dt
+            particle.color = `hsl(0 0% 0% / ${lifeTime / 0.7})`
+            if (lifeTime <= 0) particles.delete(particle)
+          }
+        }
+        particles.add(particle)
+      })
+      return particles
+    }
+
 
     let score = 0
     const die = (enemy) => {
