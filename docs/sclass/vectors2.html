@@ -82,8 +82,12 @@
       ctx.fillText("Lives: " + lives + " Score: " + score + " Wave: " + currentWave, 0, 24)
       ctx.fillText("Vectors demo game for G10S-class (Mr. Steven)", 0, 490)
     }
+
+    const pairs = new WeakMap()
     const collideWithEachOther = (e1, e2, dt) => {
       if (e1 == e2) return
+      if (pairs.get(e1)?.has(e2)) return
+      if (pairs.get(e2)?.has(e1)) return
       const dx = e1.x - e2.x
       const dy = e1.y - e2.y
       const dist = Math.hypot(dx, dy)
@@ -97,12 +101,10 @@
       e1.vy = e1.vy - (w1 - w2) * dy / dist
       e2.vx = e2.vx + (w1 - w2) * dx / dist
       e2.vy = e2.vy + (w1 - w2) * dy / dist
-      do {
-        move(e1, 0.0001)
-        move(e2, 0.0001)
-      }
-      while (Math.hypot(e1.x - e2.x, e1.y - e2.y) <= e1.radius + e2.radius)
+      if (pairs.has(e1)) { pairs.get(e1).add(e2) } else { pairs.set(e1, new WeakSet([e2])) }
+      //doesn't work.
     }
+
     const logic = (dt) => {
       inputs()
       setSpeed(player, 200)
