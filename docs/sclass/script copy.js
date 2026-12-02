@@ -17,15 +17,17 @@ canvas.onmousemove = /** @param {MouseEvent} e */ (e) => {
     mouseY = e.offsetY
 }
 window.onmouseup = /** @param {MouseEvent} e */ (e) => {
+    mouseX = e.offsetX
+    mouseY = e.offsetY
     mouseHeld = false
 }
-const heldKeys = {}
+const keysHeld = {}
 window.onkeydown = /** @param {KeyboardEvent} e */ (e) => {
-    heldKeys[e.key] = true
+    keysHeld[e.key] = true
     if (!e.ctrlKey) { e.preventDefault() }
 }
 window.onkeyup = /** @param {KeyboardEvent} e */ (e) => {
-    heldKeys[e.key] = false
+    keysHeld[e.key] = false
     if (!e.ctrlKey) { e.preventDefault() }
 }
 //#endregion
