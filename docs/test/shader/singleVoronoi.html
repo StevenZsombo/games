@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <style>
+        html,
+        body {
+            margin: 0;
+            background: #111;
+        }
+
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="main"></canvas>
+    <script>
+        const WIDTH = 640, HEIGHT = 480;
+        //        const WIDTH = 1920, HEIGHT = 1080;
+
+        const main = document.getElementById("main");
+        main.width = WIDTH;
+        main.height = HEIGHT;
+        const ctx = main.getContext("2d");
+
+        const fx = document.createElement("canvas");
+        fx.width = WIDTH;
+        fx.height = HEIGHT;
+        const gl = fx.getContext("webgl");
+
+        // ============================================================================
+        // SHADERS
+        // A shader is a program that runs on the GPU. The vertex shader runs once per
+        // vertex (corner of a shape). The fragment shader runs once per pixel. We
+        // compile each separately, then link them into one "program".
+        // ============================================================================
+
+        // -------------------- Vertex shader --------------------
+        const vs = gl.createShader(gl.VERTEX_SHADER);
+        gl.shaderSource(vs, `
+  // "attribute" = per-vertex input supplied from JavaScript.
+  attribute vec2 cornerPosition;
+
+  // "varying" = value passed from the vertex shader to the fragment shader.
+  // The GPU smoothly interpolates it across the shape, so every pixel gets
+  // its own value.
+  varying vec2 textureCoord;
+
+  void main() {
+    // gl_Position is the built-in output: where this vertex goes in "clip
+    // space", which spans -1..1 across the visible canvas. z=0, w=1 mean
+    // "normal depth".
+    gl_Position = vec4(cornerPosition, 0.0, 1.0);
+
+    // Remap -1..1 into 0..1 so it works as a texture/screen coordinate.
+    // (-1 -> 0), (1 -> 1).
+    textureCoord = (cornerPosition + 1.0) / 2.0;
+  }
+`);
+        gl.compileShader(vs);
+        // If compilation failed, print the GPU's error text so we see it instead of
+        // getting a silent black screen.
+        if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS))
+            console.error("VS:", gl.getShaderInfoLog(vs));
+
+        // -------------------- Fragment shader --------------------
+        const fs = gl.createShader(gl.FRAGMENT_SHADER);
+        gl.shaderSource(fs,
+            `
+  // Required in fragment shaders in WebGL1. mediump is the safe choice on
+      // phones; omitting this line is a compile error.
+      precision mediump float;
+    
+      // Receives the interpolated 0..1 screen coordinate for this pixel.
+      varying vec2 textureCoord;
+    
+      // A "uniform" is a value set from JavaScript that is the SAME for every
+      // pixel in one draw call. Here: an array of up to 64 seed positions,
+      // and how many of those slots are actually used this frame.
+      // The size 64 is fixed at compile time; we cannot resize it at runtime.
+      uniform vec2 seeds[64];
+      uniform int seedCount;
+      uniform vec3 rainbow[64];
+    
+      void main() {
+        vec2 p = textureCoord;
+    
+        // Track the nearest and second-nearest distances to a seed. Starting
+        // them huge so any real seed beats them on the first comparison.
+        float d1 = 1e9;
+        int closest = 0;
+        vec3 color;
+    
+        // The loop bound must be a compile-time constant in WebGL1, so we loop
+        // over ALL 64 slots and skip the unused ones via seedCount. This is how
+        // a variable number of seeds is supported without recompiling.
+        for (int i = 0; i < 64; i++) {
+          if (i >= seedCount) break;
+          float d = distance(p, seeds[i]);
+          if (d < d1) { d1 = d; closest = i; color = rainbow[i]; }
+        }
+    
+        // d2 - d1 is near 0 exactly on the border between two cells and large
+        // inside a cell. smoothstep turns that into a dark line on the borders.
+        // float edge = smoothstep(0.0, 0.012, d2 - d1); //~didn't like
+        // gl_FragColor = vec4(vec3(edge), 1.0);
+        gl_FragColor = d1 > 0.005 ? vec4(color,1.0) : vec4(0.0,0.0,0.0,1.0);
+      }
+`
+
+
+            //#region sketch
+            /*
+            `
+      // Required in fragment shaders in WebGL1. mediump is the safe choice on
+      // phones; omitting this line is a compile error.
+      precision mediump float;
+    
+      // Receives the interpolated 0..1 screen coordinate for this pixel.
+      varying vec2 textureCoord;
+    
+      // A "uniform" is a value set from JavaScript that is the SAME for every
+      // pixel in one draw call. Here: an array of up to 64 seed positions,
+      // and how many of those slots are actually used this frame.
+      // The size 64 is fixed at compile time; we cannot resize it at runtime.
+      uniform vec2 seeds[64];
+      uniform int seedCount;
+    
+      void main() {
+        vec2 p = textureCoord;
+    
+        // Track the nearest and second-nearest distances to a seed. Starting
+        // them huge so any real seed beats them on the first comparison.
+        float d1 = 1e9;
+        float d2 = 1e9;
+    
+        // The loop bound must be a compile-time constant in WebGL1, so we loop
+        // over ALL 64 slots and skip the unused ones via seedCount. This is how
+        // a variable number of seeds is supported without recompiling.
+        for (int i = 0; i < 64; i++) {
+          if (i >= seedCount) break;
+          float d = distance(p, seeds[i]);
+          if (d < d1) { d2 = d1; d1 = d; }
+          else if (d < d2) { d2 = d; }
+        }
+    
+        // d2 - d1 is near 0 exactly on the border between two cells and large
+        // inside a cell. smoothstep turns that into a dark line on the borders.
+        // float edge = smoothstep(0.0, 0.012, d2 - d1); //~didn't like
+        // gl_FragColor = vec4(vec3(edge), 1.0);
+        vec3 color = d2 - d1 > 0.1 ? vec3(1.0,0.0,0.0) : vec3(0.0,0.0,0.1);
+        gl_FragColor = vec4(color,1.0);
+      }
+    `
+    */
+            //#endregion
+        );
+        gl.compileShader(fs);
+        if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS))
+            console.error("FS:", gl.getShaderInfoLog(fs));
+
+        // -------------------- Link the program --------------------
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS))
+            console.error("LINK:", gl.getProgramInfoLog(prog));
+        gl.useProgram(prog);
+
+        // ============================================================================
+        // GEOMETRY
+        // One rectangle ("quad") covering the whole screen, stored as its 4 corner
+        // points in GPU memory. Each frame we just tell the GPU to draw these.
+        // ============================================================================
+
+        // A "buffer" is a chunk of GPU memory.
+        const buf = gl.createBuffer();
+        // "bind" makes this the buffer that following commands act on.
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        // Copy the 4 corners of clip space (-1..1) into GPU memory as 32-bit floats.
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+        // Find the numeric slot ("location") the GPU assigned to the vertex shader's
+        // "cornerPosition" input, so we can feed it the buffer above.
+        const corner = gl.getAttribLocation(prog, "cornerPosition");
+        // Enable that attribute so the GPU reads it during drawing.
+        gl.enableVertexAttribArray(corner);
+        // Describe the buffer layout: 2 floats (x,y) per vertex, packed tightly,
+        // starting at byte 0.
+        gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+
+        // ============================================================================
+        // UNIFORMS
+        // Look up the slots of the two uniforms once. A location of null means the
+        // name did not match the shader; the setters would then silently do nothing.
+        // The "[0]" on an array uniform is required to address its first element.
+        // ============================================================================
+        const uSeeds = gl.getUniformLocation(prog, "seeds[0]");
+        const uCount = gl.getUniformLocation(prog, "seedCount");
+        const uRainbow = gl.getUniformLocation(prog, "rainbow[0]")
+
+        // ============================================================================
+        // SEED DATA
+        // Fixed-size buffer for 64 seeds. We always upload all 64*2 floats; only the
+        // first seedCount entries are meaningful, the rest are masked out in the
+        // shader. Keeping the upload size constant is what lets the count vary.
+        // ============================================================================
+        const MAX_SEEDS = 64;
+        const seedData = new Float32Array(MAX_SEEDS * 2);
+        const rainbowData = new Float32Array(MAX_SEEDS * 3);
+        const seeds = Array.from({ length: MAX_SEEDS }, () => ({
+            x: Math.random(), y: Math.random(),
+            vx: (Math.random() - 0.5) * 0.15,
+            vy: (Math.random() - 0.5) * 0.15,
+            rgb: Array.from({ length: 3 }, () => Math.random())
+        }));
+
+        // Number of seeds actually used right now. Vary this to change the diagram.
+        let activeCount = 20;
+
+        // ============================================================================
+        // RENDER LOOP
+        // Each frame:
+        //   1) advance the seeds in JavaScript (this is the only "physics" work)
+        //   2) upload the seed positions as uniforms
+        //   3) draw the quad; the GPU does the per-pixel Voronoi painting
+        //   4) copy the finished WebGL picture onto the visible canvas
+        // ============================================================================
+        let t0 = performance.now();
+        let last = t0;
+        function frame(now) {
+            const dt = Math.min((now - last) / 1000, 1 / 15); // clamp to avoid jumps
+            last = now;
+
+            // 1) Animate seeds in JS. Reflective bounce off the 0..1 edges so they do
+            //    not pile up in the corners.
+            for (let i = 0; i < MAX_SEEDS; i++) {
+                const s = seeds[i];
+                s.x += s.vx * dt; s.y += s.vy * dt;
+                if (s.x < 0) { s.x = -s.x; s.vx = -s.vx; }
+                if (s.x > 1) { s.x = 2 - s.x; s.vx = -s.vx; }
+                if (s.y < 0) { s.y = -s.y; s.vy = -s.vy; }
+                if (s.y > 1) { s.y = 2 - s.y; s.vy = -s.vy; }
+            }
+
+            // 2) Fill the upload buffer. Every slot must be written, because the shader
+            //    only skips (doesn't ignore garbage in) slots beyond seedCount; keeping
+            //    all 64 slots valid avoids NaN surprises if seedCount is changed.
+            for (let i = 0; i < MAX_SEEDS; i++) {
+                seedData[i * 2] = seeds[i].x;
+                seedData[i * 2 + 1] = seeds[i].y;
+            }
+            seeds.forEach((x, i) => {
+                rainbowData[i * 3] = x.rgb[0]
+                rainbowData[i * 3 + 1] = x.rgb[1]
+                rainbowData[i * 3 + 2] = x.rgb[2]
+            })
+
+            // 3) Draw. viewport says which part of the fx canvas to render into.
+            //    uniform1i / uniform2fv push the count and the positions. drawArrays
+            //    draws the 4 corners as a triangle strip (two triangles = the quad);
+            //    the fragment shader then runs for every pixel it covers.
+            gl.viewport(0, 0, WIDTH, HEIGHT);
+            gl.uniform1i(uCount, activeCount);
+            gl.uniform2fv(uSeeds, seedData);
+            gl.uniform3fv(uRainbow, rainbowData)
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+            // 4) The fx canvas is not in the page, so copy it onto the visible canvas.
+            ctx.clearRect(0, 0, WIDTH, HEIGHT);
+            ctx.drawImage(fx, 0, 0);
+
+            requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+    </script>
+</body>
+
+</html>
