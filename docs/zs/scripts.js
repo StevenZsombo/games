@@ -1009,6 +1009,22 @@ class Button extends Clickable {
 		}
 		return button
 	}
+
+	/** @param {Button} button @returns {Button & {collidepoint: Function}} */
+	static make_circle_centered(button) {
+		button.draw_background = function (screen) {
+			MM.drawCircle(screen, this.x, this.y, this.width, {
+				color: this.color, outline: this.outline, outline_color: this.outline_color, opacity: this.opacity
+			})
+		}
+		button.draw_outline = function () { }
+		button.collidepoint = function (x, y) {
+			return MM.dist(x, y, this.x, this.y) < this.width
+		}
+		return button
+	}
+
+
 	/** @param {Button} button @returns {Button & {radius: number}} */
 	static make_roundedRect(button) {
 		button.radius ??= Math.min(button.width, button.height) / 3
