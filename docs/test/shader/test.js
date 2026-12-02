@@ -85,6 +85,7 @@ class Game extends GameCore {
             elapsedUniform: gl.getUniformLocation(shaderProgram, "elapsedSeconds"),
             widthUniform: gl.getUniformLocation(shaderProgram, "canvasWidth")
         }
+        console.log(gl.getError())
 
         // 3. Draw fxCanvas to main
         this.add_drawable({
