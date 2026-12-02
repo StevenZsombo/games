@@ -41,36 +41,103 @@
     };
 
     // --- WebGL canvas ---
+    // This is a SEPARATE canvas from `main` above. We do all the fancy GPU
+    // work here, then copy the finished picture onto the visible `main` canvas
+    // at the end of every frame (the drawImage at the bottom of the loop).
     const fx = document.createElement("canvas");
     fx.width = WIDTH;
     fx.height = HEIGHT;
+
+    // "webgl" asks the browser for a WebGL1 rendering context on this canvas.
+    // A "context" is the object through which ALL GPU commands are issued.
+    // Everything from here down is GPU-side work, addressed through `gl`.
     const gl = fx.getContext("webgl");
 
-    // Vertex shader: fullscreen quad, pass through texcoords
+
+    // ============================================================================
+    // SHADERS
+    // A shader is a small program that runs ON THE GPU. There are two kinds:
+    //   - Vertex shader:   runs once per vertex. Decides where each vertex lands
+    //                      on screen. A "vertex" is a corner point of a shape.
+    //   - Fragment shader: runs once per PIXEL (roughly). Decides the color of
+    //                      each pixel that ends up on screen.
+    // The two are compiled separately, then linked together into one "program".
+    // ============================================================================
+
+    // -------------------- Vertex shader --------------------
+    // We compile it first, then immediately ask the GPU whether it compiled
+    // without errors (see the check right after).
     const vs = gl.createShader(gl.VERTEX_SHADER);
     gl.shaderSource(vs, `
+  // "attribute" = per-vertex input data that WE (the CPU side) supply.
+  // This will receive the x,y coordinates of each corner of our quad.
   attribute vec2 cornerPosition;
+
+  // "varying" = a value the vertex shader passes DOWN to the fragment shader.
+  // Each vertex computes a texture coordinate here, and the GPU smoothly
+  // blends those values across the surface of the shape, so every pixel
+  // gets its own interpolated texture coordinate.
   varying vec2 textureCoord;
+
   void main() {
+    // gl_Position is the built-in output of a vertex shader: where this
+    // vertex goes in "clip space", a coordinate system that spans -1..1
+    // across the visible canvas in both x and y. z=0 and w=1 are boilerplate
+    // that mean "put it at the normal depth".
     gl_Position = vec4(cornerPosition, 0.0, 1.0);
+
+    // Texture coordinates run 0..1 across the image. Our corners arrive in
+    // the -1..1 range, so this maps them to 0..1:  (-1 -> 0), (1 -> 1).
+    // That lets us sample the full image across the full quad.
     textureCoord = (cornerPosition + 1.0) / 2.0;
   }
 `);
     gl.compileShader(vs);
+    // If compilation failed, print the GPU's error message to the console so we
+    // can see what went wrong instead of silently getting a black screen.
     if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS))
       console.error("VS:", gl.getShaderInfoLog(vs));
 
-    // Fragment shader: wave distortion
+    // -------------------- Fragment shader --------------------
     const fs = gl.createShader(gl.FRAGMENT_SHADER);
     gl.shaderSource(fs, `
+  // precision mediump float  = "store floating-point numbers at medium
+  // precision". This is required in fragment shaders in WebGL1 and is the
+  // safe choice on phones. Omitting it causes a compile error.
   precision mediump float;
+
+  // Receives the interpolated texture coordinate from the vertex shader.
   varying vec2 textureCoord;
+
+  // A "uniform" is a value we set from JavaScript that stays the SAME for
+  // every pixel in a single draw call (unlike a varying, which changes per
+  // pixel). This one will hold the cat image as a texture.
   uniform sampler2D screenTexture;
+
+  // A uniform holding the number of seconds since the animation started.
+  // We update it every frame so the wave moves over time.
   uniform float elapsedSeconds;
+
+  // A uniform holding the canvas width in pixels. Used to scale the wave so
+  // it looks consistent regardless of canvas size.
   uniform float canvasWidth;
+
   void main() {
-    float waveOffset = sin(elapsedSeconds * 6.2831 + textureCoord.x * canvasWidth / 100.0) * 20.0 / canvasWidth;
-    vec2 displacedCoord = vec2(textureCoord.x, 1.0 - textureCoord.y) + vec2(0.0, waveOffset);
+    // Compute a horizontal-wave displacement. sin(...) oscillates between
+    // -1 and 1; multiplying by 20.0/canvasWidth turns that into a small
+    // fraction of the canvas width, so the wave bulges at most ~10px each way.
+    float waveOffset = sin(elapsedSeconds * 6.2831 + textureCoord.x * canvasWidth / 200.0) * 20.0 / canvasWidth;
+
+    // Build the coordinate we will actually sample the image at.
+    //  - textureCoord.x stays the same (wave moves pixels vertically).
+    //  - 1.0 - textureCoord.y flips Y, because WebGL's texture origin is
+    //    bottom-left while images/canvases are top-left. Without this flip
+    //    the image would be upside down.
+    //  - + waveOffset shifts the sample up/down by the wave amount.
+    vec2 displacedCoord = vec2(textureCoord.x, 1.0 - textureCoord.y) + vec2(0, waveOffset);
+
+    // Look up the color of the cat image at the displaced coordinate and
+    // write it out as this pixel's final color.
     gl_FragColor = texture2D(screenTexture, displacedCoord);
   }
 `);
@@ -78,55 +145,137 @@
     if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS))
       console.error("FS:", gl.getShaderInfoLog(fs));
 
+    // -------------------- Linking the program --------------------
+    // A "program" is the combined vertex+fragment shader that the GPU actually
+    // runs. We attach both compiled shaders and link them together.
     const prog = gl.createProgram();
     gl.attachShader(prog, vs);
     gl.attachShader(prog, fs);
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS))
       console.error("LINK:", gl.getProgramInfoLog(prog));
+
+    // "useProgram" tells the GPU: from now on, when we draw, use THIS program.
     gl.useProgram(prog);
 
-    // Fullscreen quad
+
+    // ============================================================================
+    // GEOMETRY
+    // We will draw exactly ONE shape: a rectangle (a "quad") that covers the
+    // whole screen. It is made of 4 corner points. We upload those 4 points to
+    // the GPU now, and each frame we just tell the GPU "draw those 4 points".
+    // ============================================================================
+
+    // A "buffer" is a chunk of GPU memory. We put data in it over on the CPU side
+    // and the GPU reads from it during drawing.
     const buf = gl.createBuffer();
+    // "bind" = "make this the active buffer". Commands that follow act on it.
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    // Copy our 4 corner coordinates (x,y pairs) into GPU memory.
+    //   (-1,-1) (1,-1) (-1,1) (1,1)  = the four corners of clip space.
+    // We pass a Float32Array because the GPU wants raw 32-bit floats, not a
+    // normal JavaScript array.
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+    // The vertex shader declared an input called "cornerPosition". This looks up
+    // the numeric slot ("location") the GPU assigned to that input, so we can
+    // feed it the buffer above.
     const corner = gl.getAttribLocation(prog, "cornerPosition");
+
+    // "enable" the attribute so the GPU actually reads it during draw.
     gl.enableVertexAttribArray(corner);
+
+    // Describe the format of the data in `buf` to the GPU:
+    //   - it feeds the `corner` attribute,
+    //   - each vertex is 2 floats (x and y),
+    //   - type is FLOAT,
+    //   - don't normalize,
+    //   - 0 bytes between the end of one vertex and the start of the next
+    //     (the vertices are packed tightly),
+    //   - start reading at byte offset 0.
     gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
 
-    // Texture
+
+    // ============================================================================
+    // TEXTURE
+    // A "texture" is image data living in GPU memory. Our fragment shader will
+    // sample from it (texture2D) to get the cat image color for each pixel.
+    // ============================================================================
+
+    // Create an empty texture object on the GPU.
     const tex = gl.createTexture();
+    // Make it the active 2D texture; subsequent tex* calls configure it.
     gl.bindTexture(gl.TEXTURE_2D, tex);
+
+    // When the texture is displayed SMALLER than its real size, use LINEAR
+    // filtering (blend neighboring pixels smoothly) instead of nearest-neighbor
+    // (blocky). MIN = minification, MAG = magnification.
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+    // When we sample OUTSIDE the 0..1 range, CLAMP_TO_EDGE means "repeat the
+    // outermost row/column of pixels". This prevents wrapping artifacts and is
+    // required for textures whose dimensions are not powers of two (which our
+    // cat image likely is).
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
+    // Look up the numeric slots ("locations") of the two uniforms we defined in
+    // the fragment shader, so we can write values into them each frame.
+    // A location of `null` would mean the name didn't match (a typo, or the
+    // shader compiler optimized it away) — then uniform1f would silently do
+    // nothing. Keep these names in sync with the shader source above.
     const uElapsed = gl.getUniformLocation(prog, "elapsedSeconds");
     const uWidth = gl.getUniformLocation(prog, "canvasWidth");
 
-    // Render loop
+
+    // ============================================================================
+    // RENDER LOOP
+    // Runs once per animation frame. Every iteration:
+    //   1) (cat image lives in `off` already; only the shader animates)
+    //   2) upload the offscreen 2D canvas into the GPU texture
+    //   3) draw the fullscreen quad, sampling that texture through the shader
+    //   4) copy the finished WebGL picture onto the visible canvas
+    // ============================================================================
     let t0 = performance.now();
     function frame(now) {
+      // Seconds since the loop started; feeds the wave's `elapsedSeconds`.
       const elapsed = (now - t0) / 1000;
 
       // 1) paint the 2D offscreen canvas (source texture)
       //    (img.onload above does the actual drawing once)
 
-      // 2) upload offscreen canvas to GL texture
+      // 2) Upload the offscreen canvas to the GL texture.
+      //    - viewport: tell the GPU which part of its drawing surface (the fx
+      //      canvas) to render into. Always set it before drawing.
+      //    - bindTexture: make our texture the active one again (some other
+      //      code could have changed it).
+      //    - texImage2D: copy the pixels of `off` into the texture in GPU memory.
+      //      Doing this every frame is simple and correct; it is also the most
+      //      expensive line here, so avoid it if the 2D content is static.
       gl.viewport(0, 0, WIDTH, HEIGHT);
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, off);
 
-      // 3) draw fullscreen quad through shader
+      // 3) Feed current values into the shader's uniforms, then draw.
+      //    - uniform1f: set a single-float uniform to a given value.
+      //    - drawArrays(TRIANGLE_STRIP, first, count): draw the 4 vertices we
+      //      uploaded earlier. TRIANGLE_STRIP interprets them as two triangles
+      //      forming the quad. This triggers the vertex shader 4 times, then the
+      //      fragment shader once per pixel covered by the quad.
       gl.uniform1f(uElapsed, elapsed);
       gl.uniform1f(uWidth, WIDTH);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-      // 4) blit the WebGL canvas to the visible 2D canvas
+      // 4) Copy the finished WebGL canvas onto the visible 2D canvas.
+      //    The fx canvas is not in the page, so we must draw it onto `main` to
+      //    see it. (For a phone-friendly build, you'd skip this and let WebGL
+      //    draw straight into the visible canvas instead.)
       ctx.clearRect(0, 0, WIDTH, HEIGHT);
       ctx.drawImage(fx, 0, 0);
 
+      // Ask the browser to call `frame` again on the next animation frame,
+      // producing a continuous animation.
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
