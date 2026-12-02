@@ -32,7 +32,7 @@ lives
 Orange: speed up & shrink on_hit
 Pink: split on_death, rotate
 Green: slowly follows player on_move
-Purple: shoot player on_move & createBulletLikeEnemy with on_move hp loss
+Purple: shoot player on_move & createBulletLikeEnemy with on_bounce
 
 Shotgun
 
