@@ -84,28 +84,33 @@ class Game extends GameCore {
             return seeds[bestIndex]
         }
 
-
+        const imgData = /**@type {CanvasRenderingContext2D} */(this.screen).getImageData(0, 0, this.WIDTH, this.HEIGHT)
+        const data = imgData.data
+        /**@param {CanvasRenderingContext2D} ctx */
         const stupid = (ctx) => {
-
             const stepX = 1
             const stepY = 1
             for (let i = 0; i < this.WIDTH; i += stepX) {
                 for (let j = 0; j < this.HEIGHT; j += stepY) {
-                    const color = betterClosestSeed(i, j).color
-                    ctx.fillStyle = color
-                    ctx.fillRect(i, j, stepX, stepY)
+                    const color = closestSeed(i, j).color
+                    // ctx.fillStyle = "blue"
+                    // ctx.fillRect(i, j, stepX, stepY)
+                    const k = (j * this.WIDTH + i) * 4
+                    const s = closestSeed(i, j)
+                    data.set(s.rgb.map(x => x * 255), k)
+                    // data[k] = 0
+                    // data[k + 1] = 255
+                    // data[k + 2] = 0
+                    // data[k + 3] = 255
                 }
             }
+            ctx.putImageData(imgData, 0, 0)
             this.isDrawing = false
         }
 
         // this.add_drawable({ draw: stupid }, 4)
-
-        Object.assign(this, { stupid, closestSeed, seedButtons, seeds })
-
-
-
         this.init_webgl({ NUMBER, seeds })
+        Object.assign(this, { stupid, closestSeed, seedButtons, seeds })
     }
     //#endregion
 
