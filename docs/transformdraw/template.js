@@ -266,7 +266,9 @@ class Game {
             const diff = this.rect.copy.splitCol(1, 1, 1).
                 map(x => x.stretch(.8, .2)).
                 map(Button.fromRect)
-
+            if (location.search.includes("easy")) {
+                diff.splice(1, diff.length - 1)
+            }
             diff.forEach((x, i) => {
                 x.txt = ["Random easy\n1 transformation", "Random medium\n2-3 transformations", "Random hard\n4-5 transformations"][i]
                 x.fontSize = 36
