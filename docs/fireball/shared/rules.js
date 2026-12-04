@@ -1,5 +1,5 @@
 var RULES = {
-    STUDENTS: "Chloe Catherine Roby Max Jayden Paco Steven".split(" "),
+    STUDENTS: "Alvin Eamon Kayson Jacky Steven".split(" "),
     START_HP: 100,
     REVITALIZE_HP: 70, //can be oneshot by IX and X for the funnies (too mean-spirited?)
     REVITALIZE_TIMEOUT_SECONDS: 15, //short enough not to be punitive
@@ -56,7 +56,7 @@ var RULES = {
     POPUP_WINDOW_CLOSE_ON_RELEASE: true,
     BEAUTIFUL_TRAIL: true,
 
-    DEMO_MODE: true,
+    DEMO_MODE: false,
 
 }
 

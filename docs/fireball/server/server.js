@@ -477,21 +477,25 @@ class Game extends GameShared {
         player.stampHP()
         // this.advanceQueue(player)
 
-        if (RULES.FIZZLE_AUTO_RETURN_WITHOUT_SERVER) {
-            spell.tier =
-                RULES.FIZZLE_AUTO_RETURN_WITHOUT_SERVER_TIER_FUNCTION(spell.tier)
-            spell.isInGrimoire = true
-        }
         if (RULES.ALLOW_PULLING_FROM_GRIMOIRE_AFTER_ANY_FIZZLE)
             player.canPullFromGrimoire = true
 
+        this.maybeReturn(spell)
 
         if (player.hp <= 0) return this.playerDowned(player) //calls sendBC anyways
         this.sendBC()
     }
 
+    maybeReturn(spell) {
+        if (!RULES.FIZZLE_AUTO_RETURN_WITHOUT_SERVER) return
+        spell.tier =
+            RULES.FIZZLE_AUTO_RETURN_WITHOUT_SERVER_TIER_FUNCTION(spell.tier)
+        spell.isInGrimoire = true
+    }
+
     /**@param {Player} player */
     playerDowned(player) {
+        const allSpells = player.actives.concat(player.passives)
         player.s.downed.setAsCurrent()
         player.totalKnockedDown += 1 //stats should not be part of state change.
         eventLog.push({
@@ -500,6 +504,7 @@ class Game extends GameShared {
             type: "playerDowned",
             time: Date.now(),
         })
+        allSpells.forEach((spell) => this.maybeReturn(spell))
         this.sendBC()
     }
 
@@ -572,7 +577,7 @@ class Game extends GameShared {
         if (RULES.ALLOW_PULLING_FROM_GRIMOIRE_AFTER_ANY_SOLVE) {
             player.canPullFromGrimoire = true
         }
-
+        this.maybeReturn(spell)
         this.sendBC()
     }
 

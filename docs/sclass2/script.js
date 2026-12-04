@@ -64,6 +64,7 @@ const draw = (a) => {
 }
 
 const move = (a, dt) => {
+    a.on_move?.()
     a.x += a.vx * dt
     a.y += a.vy * dt
 }
@@ -93,6 +94,22 @@ const inputs = () => {
     if (mouseHeld) {
         shoot()
     }
+
+    if (keysHeld["1"]) { shotgun() }
+    if (keysHeld["2"]) { explode() }
+
+}
+const particles = new Set()
+const createParticle = (obj) => {
+    Array(20).fill().forEach(() => {
+        particles.add({
+            x: obj.x, y: obj.y,
+            vx: (Math.random() - 0.5) * 100,
+            vy: (Math.random() - 0.5) * 100,
+            color: obj.color,
+            radius: 1.5,
+        })
+    })
 }
 const bullets = new Set()
 const createBullet = () => {
@@ -106,7 +123,51 @@ const createBullet = () => {
     }
     setSpeed(bullet, 400)
     bullets.add(bullet)
+    return bullet
 }
+let lastShotgunTime = -10
+const shotgun = () => {
+    if (time() - lastShotgunTime < 0.8) { return }
+    lastShotgunTime = time();
+    // const rnd = () => { return Math.random() * 30 - 15 }
+    // [rnd(), rnd(), rnd(), rnd(), rnd(), rnd(), rnd()];
+    [-15, -10, -5, 0, 5, 10, 15].forEach((angle) => {
+        const bullet = createBullet()
+        rotate(bullet, angle)
+    })
+
+}
+
+let lastExplodeTime = -10
+const explode = () => {
+    if (time() - lastExplodeTime < 3) { return }
+    lastExplodeTime = time();
+    // const rnd = () => { return Math.random() * 30 - 15 }
+    // [rnd(), rnd(), rnd(), rnd(), rnd(), rnd(), rnd()];
+    Array.from({ length: 36 }, (_, i) => i * 10)
+        .forEach((angle) => {
+            const bullet = createBullet()
+            rotate(bullet, angle)
+            setSpeed(bullet, 100)
+        })
+}
+
+const rotate = (obj, angle) => {
+    if (obj.vx == 0) {
+        obj.vx == 0.00000001
+    }
+    const currentAngle = Math.atan(obj.vy / obj.vx)
+    let amIOff = 0
+    if (obj.vx < 0) {
+        amIOff = Math.PI
+    }
+    const currentSpeed = getSpeed(obj)
+    const desiredAngle = currentAngle + angle / 180 * Math.PI + amIOff
+    obj.vy = Math.sin(desiredAngle)
+    obj.vx = Math.cos(desiredAngle)
+    setSpeed(obj, currentSpeed)
+}
+
 let lastShotTime
 const shoot = () => {
     if (time() - lastShotTime < 0.2) { return }
@@ -119,10 +180,11 @@ const logic = (dt) => {
     move(player, dt)
     stopOnBounds(player)
 
-    spawnEnemies()
+    // spawnEnemies()
 
     enemies.forEach((e) => { move(e, dt) })
     bullets.forEach((e) => { move(e, dt) })
+    particles.forEach((e) => { move(e, dt) })
     enemies.forEach((e) => {
         bullets.forEach((b) => {
             if (checkCollision(e, b)) {
@@ -139,7 +201,7 @@ const logic = (dt) => {
 
 }
 
-let lives = 5
+let lives = 500
 const takeDamage = (enemy) => {
     lives -= 1
     if (lives <= 0) { return gameOver() }
@@ -150,6 +212,7 @@ const gameOver = () => {
     lives = "Game over!" //just change the message
 }
 const getHit = (e) => {
+    createParticle(e)
     e.hp -= 1
     e.on_hit?.()
     if (e.hp <= 0) {
@@ -175,9 +238,10 @@ const spawnEnemies = () => {
 const graphics = () => {
     ctx.fillStyle = "white"
     ctx.fillRect(0, 0, 500, 500)
-    draw(player)
+    particles.forEach(draw)
     enemies.forEach(draw)
     bullets.forEach(draw)
+    draw(player)
     ctx.fillStyle = "black"
     ctx.textBaseline = "top"
     ctx.font = "24px Times"
@@ -204,18 +268,22 @@ const bounceOnBounds = (a) => {
     if (a.x - a.radius < 0) {
         a.x = a.radius
         a.vx *= -1
+        a.on_bounce?.()
     }
     if (a.y - a.radius < 0) {
         a.y = a.radius
         a.vy *= -1
+        a.on_bounce?.()
     }
     if (a.x + a.radius > 500) {
         a.x = 500 - a.radius
         a.vx *= -1
+        a.on_bounce?.()
     }
     if (a.y + a.radius > 500) {
         a.y = 500 - a.radius
         a.vy *= -1
+        a.on_bounce?.()
     }
 }
 
@@ -274,6 +342,42 @@ const makeGreenEnemy = () => {
         paul.vy *= 1.2
     }
 }
+
+const makeCyanEnemy = () => {
+    const bob = makeEnemy()
+    bob.color = "cyan"
+    bob.on_move = () => {
+        bob.vx = player.x - bob.x
+        bob.vy = player.y - bob.y
+        setSpeed(bob, 150)
+    }
+}
+
+const makePurpleEnemy = () => {
+    const purple = makeEnemy()
+    purple.color = "purple"
+    let lastFired
+    const fire = () => {
+        if (time() - lastFired < 1) { return }
+        lastFired = time()
+        makeBulletEnemy(purple.x, purple.y)
+    }
+    purple.on_move = () => { fire() }
+}
+
+const makeBulletEnemy = (x, y) => {
+    const bully = makeEnemy()
+    bully.x = x
+    bully.y = y
+    bully.hp = 1
+    bully.color = "purple"
+    bully.vx = player.x - bully.x
+    bully.vy = player.y - bully.y
+    bully.radius = 3
+    setSpeed(bully, 300)
+    bully.on_bounce = () => { enemies.delete(bully) }
+}
+
 
 //gameloop
 let lastLoop = time()

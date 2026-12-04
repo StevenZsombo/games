@@ -1,3 +1,27 @@
+December 4:
+
+Found issues:
+"attack with Tier IV spell" should name instead
+fullViewer could have a mosaic!
+"upgraded to" should have previous tier
+Spell.pretty should be a thing
+spells that did not target would not return to grim?
+   FIXED
+spells that fail would not return to grim?
+   FIXED
+targeting ui background is bad.
+   IDEA: put player in highest layer, and this just below. big oval.
+DEALT might not be computed still?
+   DONE: it was. Not an issue.
+plot should be more zoomed out
+vec9 still had an error
+   FIXED, finally.
+
+
+
+
+
+
 November 30:
 
 Reminders:
