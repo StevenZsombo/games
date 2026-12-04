@@ -59,17 +59,20 @@ class Game extends GameCore {
                 plt.pltMore.push({ color, func, highlightedPoints })
                 plt.highlightPointLabelFunction = (x, y) => `${y}`
             })
-            plt.minX = -1
-            plt.maxX = toMinutes(endTime) + 1
-            plt.minY = -1
-            plt.maxY = 201
+            plt.minX = -2
+            plt.maxX = toMinutes(endTime) + 2
+            plt.minY = -10
+            plt.maxY = 220
+            plt.show_border_values = false
             plt.dottingDistance = [1, 10]
 
             const legend = Button.make_text_colored(new Button({ width: 500, height: 100 }))
-            legend.leftat(50)
-            legend.bottomat(this.rect.bottom)
+            const pt = plt.coordToScreenPos(1, 20)
+            legend.leftat(pt.x)
+            legend.centeratY(pt.y)
+            // legend.textSettings.textAlign = "left"
+            // legend.textSettings.textBaseline = "middle"
             legend.textSettings.textAlign = "left"
-            legend.textSettings.textBaseline = "bottom"
             legend.txt = arr.map((x, i) => [x[0] + "\n", colors[i]])
             this.add_drawable(legend, 6)
             legend.transparent = true

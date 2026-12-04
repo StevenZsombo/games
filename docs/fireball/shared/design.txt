@@ -1,10 +1,12 @@
 December 4:
 
 Found issues:
-"attack with Tier IV spell" should name instead
 fullViewer could have a mosaic!
 "upgraded to" should have previous tier
+   FIXED
 Spell.pretty should be a thing
+   FIXED
+"attack with Tier IV spell" should name instead
    FIXED
 spells that did not target would not return to grim?
    FIXED
@@ -17,6 +19,7 @@ targeting ui background is bad.
 DEALT might not be computed still?
    DONE: it was. Not an issue.
 plot should be more zoomed out
+   FIXED (somewhat. it's not live, doesn't matter)
 vec9 still had an error
    FIXED, finally.
 
