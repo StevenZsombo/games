@@ -98,10 +98,6 @@ class Game extends GameCore {
                     const k = (j * this.WIDTH + i) * 4
                     const s = closestSeed(i, j)
                     data.set(s.rgb.map(x => x * 255), k)
-                    // data[k] = 0
-                    // data[k + 1] = 255
-                    // data[k + 2] = 0
-                    // data[k + 3] = 255
                 }
             }
             ctx.putImageData(imgData, 0, 0)
@@ -126,8 +122,8 @@ class Game extends GameCore {
             varying vec2 textureCoord;
 
             void main(){
-            gl_Position = vec4(cornerPosition, 0.0, 1.0); //-1->1
-            textureCoord = vec2((cornerPosition.x + 1.0) / 2.0, (1.0 - cornerPosition.y) / 2.0);
+            gl_Position = vec4(cornerPosition, 0.0, 1.0); //-1->1 with math y
+            textureCoord = vec2((cornerPosition.x + 1.0) / 2.0, (1.0 - cornerPosition.y) / 2.0); //0->1 with computer y
             }
             `)
 
