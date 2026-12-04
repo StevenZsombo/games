@@ -320,9 +320,11 @@ class Game extends GameCore {
         }
         if (lgd.speed != gd.speed) {
             const mul = gd.speed * Seed.baseSpeed
-            this.seeds.slice(0, gd.current).forEach((s, i) => {
-                s.polar = mul
-            })
+            this.seeds
+                // .slice(0, gd.current)
+                .forEach((s, i) => {
+                    s.polar = mul
+                })
         }
 
         this.seeds.forEach((s, i) => {
