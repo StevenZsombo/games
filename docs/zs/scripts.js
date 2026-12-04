@@ -1972,9 +1972,9 @@ class Slider extends Panel {
 		return this
 	}
 	/**
-	 * @param {[number,number,?boolean][]} minMaxArray 
+	 * @param {[min:number,max:number,integer:?boolean][]} minMaxArray
 	 * @param {Rect} backgroundRect
-	 * @param {Button} moreButtonSettings
+	 * @param {Button} moreButtonSettings - for the new moving button
 	 * @returns {{panel: Malleable, sliders: Slider[], labels: Button[]}}
 	 */
 	static createManySlidersFromObject(props = {}, minMaxArray, backgroundRect,
@@ -2436,8 +2436,8 @@ class Table {
 			i += 1
 		}
 		const height = this.getHeightPerRow()
-		let k = Math.floor(y / height)
-		return [i, k]
+		let j = Math.floor(y / height)
+		return [i, j]
 	}
 }
 //#endregion
