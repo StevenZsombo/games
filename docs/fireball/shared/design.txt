@@ -9,6 +9,8 @@ spells that did not target would not return to grim?
    FIXED
 spells that fail would not return to grim?
    FIXED
+hpLog would not record pulling from grim and comsume?
+   DONE: it did.
 targeting ui background is bad.
    IDEA: put player in highest layer, and this just below. big oval.
 DEALT might not be computed still?
