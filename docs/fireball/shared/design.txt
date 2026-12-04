@@ -5,6 +5,7 @@ Found issues:
 fullViewer could have a mosaic!
 "upgraded to" should have previous tier
 Spell.pretty should be a thing
+   FIXED
 spells that did not target would not return to grim?
    FIXED
 spells that fail would not return to grim?

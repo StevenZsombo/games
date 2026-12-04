@@ -90,12 +90,13 @@ class Game extends GameShared {
             Button.fromRectShallow(this.rect.copy.stretch(.8, .8))
         let startIndex = 0
         const totalRows = 25
+        const EL = eventLog
         logWindow.dynamicText = () =>
-            `(Displaying ${startIndex}-${Math.min(startIndex + totalRows, eventLog.length)}/${eventLog.length})\n` +
-            eventLog.map(x => x.str).slice(startIndex, startIndex + totalRows).join("\n")
+            `(Displaying ${startIndex}-${Math.min(startIndex + totalRows, EL.length)}/${EL.length})\n` +
+            EL.map(x => x.str).slice(startIndex, startIndex + totalRows).join("\n")
         logWindow.on_wheel = (delta) => {
             startIndex += (delta > 0 ? 1 : -1)
-            startIndex = MM.clamp(startIndex, 0, eventLog.length - 2)
+            startIndex = MM.clamp(startIndex, 0, EL.length - 2)
         }
         logWindow.color = "white"
         logWindow.outline = 3
@@ -420,7 +421,7 @@ class Game extends GameShared {
         this.assignSpellToPlayer(chosenSpell, player)
 
         eventLog.push({
-            str: `${player.person.name} pulled ${RULES.SPELL_NAMES[chosenSpell.id]} ${RULES.TIER_STRINGS[chosenSpell.tier]} from the Grimoire.`,
+            str: `${player.person.name} pulled ${chosenSpell.pretty} from the Grimoire.`,
             type: "pullFromGrimoire",
             player: player.id,
             spell: chosenSpell.id,
@@ -458,7 +459,7 @@ class Game extends GameShared {
         if (lastOwner) lastOwner.totalDamageDealt += dmg //excludes grimoire!
 
         const str =
-            `${player.person.name} took ${dmg} damage from ${RULES.SPELL_NAMES[spell.id]} ${RULES.TIER_STRINGS[spell.tier]}` +
+            `${player.person.name} took ${dmg} damage from ${spell.pretty}` +
             (lastOwner ? ` of ${lastOwner.person.name}.` : " they pulled from the Grimoire.")
 
         chat.spam("globalpop", str)
@@ -517,6 +518,7 @@ class Game extends GameShared {
             MM.clamp(Math.floor(timeLeftMinutes),
                 RULES.MIN_TIERS_UPGRADED_AT_ONCE,
                 RULES.MAX_TIERS_UPGRADED_AT_ONCE)
+        const origTier = spell.tier
         spell.tier += tiersUpgraded
         if (spell.tier > RULES.MAX_TIER) spell.tier = RULES.MAX_TIER
         const heal = RULES.HEAL_FROM_NUMBER_OF_TIERS_UPGRADED_FUNCTION(tiersUpgraded)
@@ -532,7 +534,7 @@ class Game extends GameShared {
         spell.ownerHistory.push(player)
         player.accolades.push([spell.id, spell.tier])
         player.person.spam("localpop", `You upgraded ${RULES.SPELL_NAMES[spell.id]} by ${tiersUpgraded} tiers!\nYou healed ${heal} hp, and can now target someone to possibly deal ${RULES.DAMAGE_FROM_TIER(spell.tier)} damage!`)
-        const str = `${player.person.name} upgraded ${RULES.SPELL_NAMES[spell.id]} to Tier ${RULES.TIER_STRINGS[spell.tier]}, and healed for ${heal}HP.`
+        const str = `${player.person.name} upgraded ${RULES.SPELL_NAMES[spell.id]} ${RULES.TIER_STRINGS[origTier]} to ${RULES.TIER_STRINGS[spell.tier]}, and healed for ${heal}HP.`
         chat.targetSpam(
             Player.ALL.filter(x => x != player),
             "globalpop", str
@@ -560,7 +562,7 @@ class Game extends GameShared {
                 player: player.id,
                 spell: spell.id,
                 time: Date.now(),
-                str: `${player.person.name}'s ${RULES.SPELL_NAMES[spell.id]} ${RULES.TIER_STRINGS[spell.tier]} has no targets available` +
+                str: `${player.person.name} 's ${spell.pretty} has no targets available` +
                     (RULES.HEAL_WHEN_OUT_OF_TARGETS ? ` and is instead consumed for ${RULES.HEAL_WHEN_OUT_OF_TARGETS} HP.` : ".")
             })
             // this.advanceQueue(player)
@@ -611,11 +613,11 @@ class Game extends GameShared {
                         type: "didNotAttack",
                         player: player.id,
                         spell: player.wielding.id,
-                        str: `${player.person.name} did not attack with ${RULES.SPELL_NAMES[spell.id]} ${RULES.TIER_STRINGS[spell.tier]} so it returns to the Grimoire.`,
+                        str: `${player.person.name} did not attack with ${spell.pretty} so it returns to the Grimoire.`,
                         time: Date.now(),
                     })
                     player.person.spam("serverpop",
-                        `You did not attack with ${RULES.SPELL_NAMES[spell.id]} ${RULES.TIER_STRINGS[spell.tier]} so it returns to the Grimoire.`
+                        `You did not attack with ${spell.pretty} so it returns to the Grimoire.`
                     )
                     player.s.fighting.setAsCurrent()
                     this.sendBC()
@@ -681,7 +683,7 @@ class Game extends GameShared {
         attacker.wielding = null
         attacker.targetingTimeLeft = 0
         eventLog.push({
-            str: `${attacker.person.name} attacks ${defender.person.name} with a Tier ${RULES.TIER_STRINGS[spell.tier]} spell.`,
+            str: `${attacker.person.name} attacks ${defender.person.name} with ${spell.pretty}.`,
             attacker: attacker.id,
             defende: defender.id,
             spell: spell.id,

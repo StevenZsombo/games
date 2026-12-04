@@ -248,6 +248,7 @@ class Spell {
     pic = "iconRune"
     color = "black"
     transColor = "black"
+    get pretty() { return `${RULES.SPELL_NAMES[this.id]} ${RULES.TIER_STRINGS[this.tier]}` }
     static FILL_GRIMOIRE(arr) {
         arr.forEach(({ img, solution, bucket }) => {
             const spell = new Spell()
