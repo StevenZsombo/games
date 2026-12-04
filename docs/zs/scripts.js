@@ -1992,8 +1992,9 @@ class Slider extends Panel {
 			s.integer = !!minMaxArray[i][2]
 
 			const l = Button.fromRectShallow(backgroundRect, { transparent: true })
-			l.height = backgroundRect.height / a.length / 2
-			l.topat(i / a.length * backgroundRect.height)
+			l.height = backgroundRect.height / a.length / 2 - button.height / 2
+			l.textSettings.textBaseline = "top"
+			l.topat(i / a.length * backgroundRect.height + backgroundRect.y)
 			l.dynamicText = () => `${key} = ${props[key]}`
 			labels.push(l)
 			s.value = val
