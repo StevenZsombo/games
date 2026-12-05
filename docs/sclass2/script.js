@@ -64,7 +64,7 @@ const draw = (a) => {
 }
 
 const move = (a, dt) => {
-    a.on_move?.()
+    a.on_move?.(dt)
     a.x += a.vx * dt
     a.y += a.vy * dt
 }
@@ -102,13 +102,19 @@ const inputs = () => {
 const particles = new Set()
 const createParticle = (obj) => {
     Array(20).fill().forEach(() => {
-        particles.add({
+        let time = 1
+        const p = {
             x: obj.x, y: obj.y,
             vx: (Math.random() - 0.5) * 100,
             vy: (Math.random() - 0.5) * 100,
             color: obj.color,
             radius: 1.5,
-        })
+            on_move: (dt) => {
+                time -= dt
+                if (time <= 0) { particles.delete(p) }
+            }
+        }
+        particles.add(p)
     })
 }
 const bullets = new Set()
@@ -180,7 +186,7 @@ const logic = (dt) => {
     move(player, dt)
     stopOnBounds(player)
 
-    // spawnEnemies()
+    spawnEnemies()
 
     enemies.forEach((e) => { move(e, dt) })
     bullets.forEach((e) => { move(e, dt) })
