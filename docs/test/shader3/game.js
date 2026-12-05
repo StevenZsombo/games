@@ -169,12 +169,12 @@ class Game extends GameCore {
         this.offscreenCanvas = offscreenCanvas
         offscreenCanvas.width = this.WIDTH
         offscreenCanvas.height = this.HEIGHT
-        const gl = offscreenCanvas.getContext("webgl")
+        const gl = offscreenCanvas.getContext("webgl2")
 
         const vertexShader = gl.createShader(gl.VERTEX_SHADER)
-        gl.shaderSource(vertexShader, `
-            attribute vec2 cornerPosition;
-            varying vec2 textureCoord;
+        gl.shaderSource(vertexShader, `#version 300 es
+            in vec2 cornerPosition;
+            out vec2 textureCoord;
 
             void main(){
             gl_Position = vec4(cornerPosition, 0.0, 1.0); //-1->1 with math y
@@ -187,27 +187,26 @@ class Game extends GameCore {
             console.error("vertexShader failed", gl.getShaderInfoLog(vertexShader))
 
         const fragmentShader = gl.createShader(gl.FRAGMENT_SHADER)
-        gl.shaderSource(fragmentShader, `
+        gl.shaderSource(fragmentShader, `#version 300 es
             precision mediump float;
-            varying vec2 textureCoord; //goes before uniforms
+            in vec2 textureCoord; //goes before uniforms
             uniform vec2 seeds[${NUMBER}];
             uniform vec4 rainbow[${NUMBER}];
             uniform int current;
+            out vec4 fragColor;
             
             void main(){
                 vec2 p = textureCoord * vec2(1920,1080);
                 float bestMin = 1e9;
                 vec4 bestColor;
-            for (int i = 0; i < ${NUMBER}; i++){ 
-                //so stupid
-                if (i>=current){break;}
+            for (int i = 0; i < current; i++){ 
                 float d = distance(p, seeds[i]);
                 if (d < bestMin){
                     bestColor = rainbow[i];
                     bestMin = d;
                 }
             }
-            gl_FragColor = bestColor;
+            fragColor = bestColor;
 
         }
             `)
