@@ -1649,9 +1649,11 @@ const coordToIJ = (x, y) => {
 const translated = (i, j) => {
     return grid
     [
-        (j - 30) * (1) + grid.findIndex(x => x.includes(1))
-    ][
-        (i - 47) * (-1) + grid.find(x => x.includes(1)).indexOf(1)
+        (i - 47) * (1) + grid.findIndex(x => x.includes(1))
+    ]
+    [
+        (j - 30) * (1) + grid.find(x => x.includes(1)).indexOf(1)
+
     ]
     /*
     return grid[
@@ -1665,13 +1667,14 @@ const circleOfPos = (i, j) => {
     return circles.findIndex(x => x.includes(translated(i, j)))
 }
 const circleOf = (k) => circles.findIndex(x => x.includes(k))
-
+/*
 offsets[4] = 76
 offsets[7] = 78 //2
 offsets[8] = 31 //426
 offsets[9] = 57 //89
 offsets[10]//1451
 redraw()
+*/
 //12,26
 /*
 let tests = []
@@ -1724,3 +1727,34 @@ const gridIJof = (num) => [grid.findIndex(x => x.includes(num)), grid.find(x => 
 const nInfo = num => {
     return [...copy.get(num)].map(x => [x, circleOf(x), ...gridIJof(x)])
 }
+const show = () => { }// console.log(grid.map(x => x.join("\t")).join("\n"))
+const plus = (cind) => { offsets[cind]++; redraw(); show() }
+
+const minus = (cind) => { offsets[cind]--; redraw(); show() }
+const flip = (cind) => { circles[cind].reverse(); redraw(); show() }
+
+
+
+const actual = num => {
+    const [i, j] = gridIJof(num)
+    const a = [grid[i + 1]?.[j], grid[i]?.[j + 1], grid[i - 1]?.[j], grid[i]?.[j - 1]].filter(Boolean).sort()
+    const b = [...copy.get(num)].filter(Boolean).sort()
+    return { a, b, good: (a.length == b.length && a.every((x, i) => x == b[i])) }
+}
+
+
+
+//1009
+//1326
+for (let i = circles.length - 3; i >= 0; i--) {
+    const IND = 40 - i
+    const n = nInfo(grid[IND - 1][20])
+    let best = n.find(x => x[1] == i)
+    console.log(i, IND, n, best)
+    while (best[0] != grid[IND][20]) {
+        plus(i)
+        best = n.find(x => x[1] == i)
+    }
+    if (!circles[i + 1].every(x => actual(x).good)) { flip(i); i++ }
+}
+redraw()
