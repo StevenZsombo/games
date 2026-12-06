@@ -1625,6 +1625,7 @@ while (neighbors.size) shrink()
 
 const grid = Array(SIZE).fill().map(_ => Array(SIZE).fill(0))
 const offsets = circles.map(_ => 0)
+// offsets[7] 2
 const redraw = () => {
     circles.forEach((c, i) => {
         let move = [0, 1]
@@ -1646,8 +1647,52 @@ const coordToIJ = (x, y) => {
 }
 
 const translated = (i, j) => {
-    return grid[-47 + 36 + i][-30 + 15 + j]
+    return grid
+    [
+        (j - 30) * (1) + grid.findIndex(x => x.includes(1))
+    ][
+        (i - 47) * (-1) + grid.find(x => x.includes(1)).indexOf(1)
+    ]
+    /*
+    return grid[
+        (i - 47) * (1) + 36
+    ][
+        (j - 30) * (-1) + 15
+    ]
+    */
 }
+const circleOfPos = (i, j) => {
+    return circles.findIndex(x => x.includes(translated(i, j)))
+}
+const circleOf = (k) => circles.findIndex(x => x.includes(k))
+
+offsets[4] = 76
+offsets[7] = 78 //2
+offsets[8] = 31 //426
+offsets[9] = 57 //89
+offsets[10]//1451
+redraw()
+//12,26
+/*
+let tests = []
+circles[4].forEach((_, i) => {
+    circles[7].forEach((_, q) => {
+        try {
+            offsets[4] = i
+            offsets[7] = q
+            redraw()
+            const a =
+                [[47, 30], [29, 59], [56, 35]].map(x => translated(...x))
+            if (a[0] == 1 && a[1] == 2 && a[2] == 3)
+                tests.push([i, q, a])
+        } catch { }
+
+    })
+})
+console.log(tests)
+*/
+
+//targets are: [1,2,3] on circles [4,7,4]
 /*
 const inner =
     new Map(
@@ -1672,3 +1717,10 @@ while (ordered.length < diff.size) {
 
 }
 */
+
+
+const gridIJof = (num) => [grid.findIndex(x => x.includes(num)), grid.find(x => x.includes(num)).indexOf(num)]
+
+const nInfo = num => {
+    return [...copy.get(num)].map(x => [x, circleOf(x), ...gridIJof(x)])
+}
