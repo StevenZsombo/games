@@ -38,11 +38,19 @@ class Particle {
 }
 
 class Game extends GameCore {
-    //#region initialize_more
+    //#region  initialize_async
     initialize_more() {
-
-        // this.init_2d()
-        this.init_webgl()
+        this.start_async()
+    }
+    async start_async() {
+        const ns = GameEffects.nameSelect(["CPU", "GPU"], {
+            topText: "Run on:",
+            doNotConfirm: true
+        })
+        if (await ns.promise() == "CPU")
+            this.init_2d()
+        else
+            this.init_webgl()
     }
     //#endregion
 
