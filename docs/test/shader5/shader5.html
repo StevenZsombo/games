@@ -1,208 +1,256 @@
 <!DOCTYPE html>
 <html>
+
 <body>
-<script>
-let gl, canvas;
-let pocketA, pocketB, texNeighbor;
-let logicProgram, voronoiProgram, lineProgram, particleProgram;
-let quadVBO;
-let logicStateLoc, logicDtLoc;
-let voronoiStateLoc;
-let lineStateLoc, lineNeighborLoc, lineResolutionLoc;
-let particleStateLoc, particleResolutionLoc, particleSizeLoc;
-let uSummerColorLoc, uWinterColorLoc;
+    <script>
+        const CANVAS_SIZE = 987;
+        const SUMMER_COUNT = 654;
+        const WINTER_COUNT = 654;
+        const TOTAL_PARTICLE_COUNT = SUMMER_COUNT + WINTER_COUNT;
+        const STATE_TEXTURE_WIDTH = TOTAL_PARTICLE_COUNT;
+        const STATE_TEXTURE_HEIGHT = 1;
+        const PARTICLE_RADIUS = 3.0;
+        const DT = 1.0 / 60.0;
 
-function compileShader(type, source) {
-    const shader = gl.createShader(type);
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        console.log('Shader compile error:', gl.getShaderInfoLog(shader));
-    }
-    return shader;
-}
+        let gl, canvas;
 
-function linkProgram(vsSource, fsSource) {
-    const vs = compileShader(gl.VERTEX_SHADER, vsSource);
-    const fs = compileShader(gl.FRAGMENT_SHADER, fsSource);
-    const program = gl.createProgram();
-    gl.attachShader(program, vs);
-    gl.attachShader(program, fs);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-        console.log('Program link error:', gl.getProgramInfoLog(program));
-    }
-    return program;
-}
+        // State pockets (ping-ponged). pocketA is read, pocketB is written, then swap.
+        let pocketA, pocketB;
+        // Written by logic pass (MRT output 1), read by line pass. CPU never reads it.
+        let texWriteOnly;
 
-function makeOffscreenCanvas() {
-    canvas = document.createElement('canvas');
-    canvas.width = 987;
-    canvas.height = 987;
-    document.body.appendChild(canvas);
-    gl = canvas.getContext('webgl2');
-    gl.getExtension('EXT_color_buffer_float');
+        let logicProgram, voronoiProgram, lineProgram, particleProgram;
+        let quadVertexBuffer;
 
-    function createTexture() {
-        const tex = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1308, 1, 0, gl.RGBA, gl.FLOAT, null);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        return tex;
-    }
+        let logicUStateLoc, logicUDtLoc;
+        let voronoiUStateLoc;
+        let lineUStateLoc, lineUWriteOnlyLoc, lineUResolutionLoc;
+        let particleUStateLoc, particleUResolutionLoc, particleUSizeLoc;
+        let particleUSummerColorLoc, particleUWinterColorLoc;
 
-    const texA = createTexture();
-    const texB = createTexture();
-    texNeighbor = createTexture();
+        // --- Shader helpers ---
 
-    function createFBO(tex) {
-        const fbo = gl.createFramebuffer();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, texNeighbor, 0);
-        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
-        return fbo;
-    }
+        function compileShader(type, source) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                console.log('Shader compile error:', gl.getShaderInfoLog(shader));
+                console.log('Source:\n' + source);
+            }
+            return shader;
+        }
 
-    const fboA = createFBO(texA);
-    const fboB = createFBO(texB);
+        function linkProgram(vertexSource, fragmentSource) {
+            const vertexShader = compileShader(gl.VERTEX_SHADER, vertexSource);
+            const fragmentShader = compileShader(gl.FRAGMENT_SHADER, fragmentSource);
+            const program = gl.createProgram();
+            gl.attachShader(program, vertexShader);
+            gl.attachShader(program, fragmentShader);
+            gl.linkProgram(program);
+            if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+                console.log('Program link error:', gl.getProgramInfoLog(program));
+            }
+            return program;
+        }
 
-    pocketA = { tex: texA, fbo: fboA };
-    pocketB = { tex: texB, fbo: fboB };
+        // --- GPU resource helpers ---
 
-    quadVBO = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, quadVBO);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+        function createStateTexture() {
+            const texture = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F,
+                STATE_TEXTURE_WIDTH, STATE_TEXTURE_HEIGHT, 0,
+                gl.RGBA, gl.FLOAT, null);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            return texture;
+        }
 
-    const fullscreenVS = `#version 300 es
+        function createStateFramebuffer(stateTexture, writeOnlyTexture) {
+            const framebuffer = gl.createFramebuffer();
+            gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
+                gl.TEXTURE_2D, stateTexture, 0);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1,
+                gl.TEXTURE_2D, writeOnlyTexture, 0);
+            gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+            return framebuffer;
+        }
+
+        // --- Draw helpers ---
+
+        function bindSampler(location, texture, unit) {
+            gl.activeTexture(gl.TEXTURE0 + unit);
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+            gl.uniform1i(location, unit);
+        }
+
+        function bindQuadVertexBuffer() {
+            gl.bindBuffer(gl.ARRAY_BUFFER, quadVertexBuffer);
+            gl.enableVertexAttribArray(0);
+            gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+        }
+
+        function drawFullscreenQuad() {
+            bindQuadVertexBuffer();
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+
+        function drawInstancedQuad(instanceCount) {
+            bindQuadVertexBuffer();
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, instanceCount);
+        }
+
+        // --- Setup ---
+
+        function makeOffscreenCanvas() {
+            canvas = document.createElement('canvas');
+            canvas.width = CANVAS_SIZE;
+            canvas.height = CANVAS_SIZE;
+            document.body.appendChild(canvas);
+            gl = canvas.getContext('webgl2');
+            gl.getExtension('EXT_color_buffer_float');
+
+            const stateTextureA = createStateTexture();
+            const stateTextureB = createStateTexture();
+            texWriteOnly = createStateTexture();
+
+            pocketA = {
+                texture: stateTextureA,
+                framebuffer: createStateFramebuffer(stateTextureA, texWriteOnly)
+            };
+            pocketB = {
+                texture: stateTextureB,
+                framebuffer: createStateFramebuffer(stateTextureB, texWriteOnly)
+            };
+
+            quadVertexBuffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, quadVertexBuffer);
+            gl.bufferData(gl.ARRAY_BUFFER,
+                new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+                gl.STATIC_DRAW);
+
+            // Shared passthrough vertex shader for fullscreen passes (logic, voronoi).
+            const fullscreenVertexSource = `#version 300 es
 precision highp float;
+layout(location = 0) in vec2 aPosition;
 void main() {
-    vec2 pos;
-    if (gl_VertexID == 0) pos = vec2(-1, -1);
-    else if (gl_VertexID == 1) pos = vec2(1, -1);
-    else if (gl_VertexID == 2) pos = vec2(-1, 1);
-    else if (gl_VertexID == 3) pos = vec2(-1, 1);
-    else if (gl_VertexID == 4) pos = vec2(1, -1);
-    else pos = vec2(1, 1);
-    gl_Position = vec4(pos, 0.0, 1.0);
+    gl_Position = vec4(aPosition, 0.0, 1.0);
 }`;
 
-    const logicFS = `#version 300 es
+            const logicFragmentSource = `#version 300 es
 precision highp float;
 uniform sampler2D uState;
 uniform float uDt;
-layout(location=0) out vec4 outState;
-layout(location=1) out vec4 outNeighbor;
-const int N = 1308;
-const int SUMMER_COUNT = 654;
+layout(location = 0) out vec4 outState;
+layout(location = 1) out vec4 outWriteOnly;
+const int TOTAL_PARTICLE_COUNT = ${TOTAL_PARTICLE_COUNT};
+const int SUMMER_COUNT = ${SUMMER_COUNT};
 void main() {
-    int i = int(gl_FragCoord.x);
-    vec4 si = texelFetch(uState, ivec2(i, 0), 0);
-    vec2 pos = si.xy;
-    vec2 vel = si.zw;
+    int particleIndex = int(gl_FragCoord.x);
+    vec4 self = texelFetch(uState, ivec2(particleIndex, 0), 0);
+    vec2 position = self.xy;
+    vec2 velocity = self.zw;
     vec2 force = vec2(0.0);
-    float minDist2 = 1e20;
-    vec2 nearestPos = pos;
-    bool iSummer = i < SUMMER_COUNT;
-    for (int j = 0; j < N; j++) {
-        if (j == i) continue;
-        vec4 sj = texelFetch(uState, ivec2(j, 0), 0);
-        vec2 d = sj.xy - pos;
-        float d2 = dot(d, d);
-        float dist = sqrt(d2) + 0.001;
-        vec2 dir = d / dist;
-        bool jSummer = j < SUMMER_COUNT;
-        if (iSummer && jSummer) {
-            force += dir * 1000.0 / (d2 + 100.0);
-        } else if (!iSummer && jSummer) {
-            force -= dir * 10000.0 / (d2 + 100.0);
+    float nearestDistSq = 1e20;
+    vec2 nearestPosition = position;
+    bool selfIsSummer = particleIndex < SUMMER_COUNT;
+    for (int otherIndex = 0; otherIndex < TOTAL_PARTICLE_COUNT; otherIndex++) {
+        if (otherIndex == particleIndex) continue;
+        vec4 other = texelFetch(uState, ivec2(otherIndex, 0), 0);
+        vec2 delta = other.xy - position;
+        float distSq = dot(delta, delta);
+        float dist = sqrt(distSq) + 0.001;
+        vec2 direction = delta / dist;
+        bool otherIsSummer = otherIndex < SUMMER_COUNT;
+        if (selfIsSummer && otherIsSummer) {
+            force += direction * 1000.0 / (distSq + 100.0);
+        } else if (!selfIsSummer && otherIsSummer) {
+            force -= direction * 10000.0 / (distSq + 100.0);
         }
-        if (d2 < minDist2) {
-            minDist2 = d2;
-            nearestPos = sj.xy;
+        if (distSq < nearestDistSq) {
+            nearestDistSq = distSq;
+            nearestPosition = other.xy;
         }
     }
-    vel += force * uDt;
-    vel *= 0.99;
-    pos += vel * uDt;
-    outState = vec4(pos, vel);
-    outNeighbor = vec4(nearestPos, 0.0, 0.0);
+    velocity += force * uDt;
+    velocity *= 0.99;
+    position += velocity * uDt;
+    outState = vec4(position, velocity);
+    outWriteOnly = vec4(nearestPosition, 0.0, 0.0);
 }`;
 
-    const voronoiFS = `#version 300 es
+            const voronoiFragmentSource = `#version 300 es
 precision highp float;
 uniform sampler2D uState;
 out vec4 outColor;
-const int N = 1308;
+const int TOTAL_PARTICLE_COUNT = ${TOTAL_PARTICLE_COUNT};
 void main() {
-    vec2 p = gl_FragCoord.xy;
-    float minD2 = 1e20;
-    float secondMinD2 = 1e20;
-    for (int i = 0; i < N; i++) {
-        vec4 s = texelFetch(uState, ivec2(i, 0), 0);
-        vec2 d = s.xy - p;
-        float d2 = dot(d, d);
-        if (d2 < minD2) {
-            secondMinD2 = minD2;
-            minD2 = d2;
-        } else if (d2 < secondMinD2) {
-            secondMinD2 = d2;
+    vec2 pixelPosition = gl_FragCoord.xy;
+    float nearestDistSq = 1e20;
+    float secondNearestDistSq = 1e20;
+    for (int particleIndex = 0; particleIndex < TOTAL_PARTICLE_COUNT; particleIndex++) {
+        vec4 particle = texelFetch(uState, ivec2(particleIndex, 0), 0);
+        vec2 delta = particle.xy - pixelPosition;
+        float distSq = dot(delta, delta);
+        if (distSq < nearestDistSq) {
+            secondNearestDistSq = nearestDistSq;
+            nearestDistSq = distSq;
+        } else if (distSq < secondNearestDistSq) {
+            secondNearestDistSq = distSq;
         }
     }
-    float d1 = sqrt(minD2);
-    float d2 = sqrt(secondMinD2);
-    if (abs(d1 - d2) < 1.5) {
-        outColor = vec4(0.0, 1.0, 0.0, 1.0);
-    } else {
-        outColor = vec4(0.0, 0.0, 0.0, 1.0);
-    }
+    float nearestDist = sqrt(nearestDistSq);
+    float secondNearestDist = sqrt(secondNearestDistSq);
+    bool onCellEdge = abs(nearestDist - secondNearestDist) < 1.5;
+    outColor = onCellEdge ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(0.0, 0.0, 0.0, 1.0);
 }`;
 
-    const lineVS = `#version 300 es
+            const lineVertexSource = `#version 300 es
 precision highp float;
 uniform sampler2D uState;
-uniform sampler2D uNeighbor;
+uniform sampler2D uWriteOnly;
 uniform vec2 uResolution;
 void main() {
-    vec4 s = texelFetch(uState, ivec2(gl_InstanceID, 0), 0);
-    vec4 n = texelFetch(uNeighbor, ivec2(gl_InstanceID, 0), 0);
-    vec2 pos = gl_VertexID == 0 ? s.xy : n.xy;
-    vec2 clip = (pos / uResolution) * 2.0 - 1.0;
-    gl_Position = vec4(clip, 0.0, 1.0);
+    vec4 self = texelFetch(uState, ivec2(gl_InstanceID, 0), 0);
+    vec4 nearest = texelFetch(uWriteOnly, ivec2(gl_InstanceID, 0), 0);
+    vec2 position = mix(self.xy, nearest.xy, float(gl_VertexID));
+    vec2 clipPosition = (position / uResolution) * 2.0 - 1.0;
+    gl_Position = vec4(clipPosition, 0.0, 1.0);
 }`;
 
-    const lineFS = `#version 300 es
+            const lineFragmentSource = `#version 300 es
 precision highp float;
 out vec4 outColor;
 void main() {
     outColor = vec4(1.0, 1.0, 1.0, 1.0);
 }`;
 
-    const particleVS = `#version 300 es
+            const particleVertexSource = `#version 300 es
 precision highp float;
-layout(location=0) in vec2 aQuad;
+layout(location = 0) in vec2 aPosition;
 uniform sampler2D uState;
 uniform vec2 uResolution;
 uniform float uSize;
 flat out int vIsSummer;
-out vec2 vQuad;
-const int SUMMER_COUNT = 654;
+out vec2 vLocalPosition;
+const int SUMMER_COUNT = ${SUMMER_COUNT};
 void main() {
-    vec4 s = texelFetch(uState, ivec2(gl_InstanceID, 0), 0);
-    vec2 pos = s.xy + aQuad * uSize;
-    vec2 clip = (pos / uResolution) * 2.0 - 1.0;
-    gl_Position = vec4(clip, 0.0, 1.0);
-    vIsSummer = gl_InstanceID < SUMMER_COUNT ? 1 : 0;
-    vQuad = aQuad;
+    vec4 self = texelFetch(uState, ivec2(gl_InstanceID, 0), 0);
+    vec2 position = self.xy + aPosition * uSize;
+    vec2 clipPosition = (position / uResolution) * 2.0 - 1.0;
+    gl_Position = vec4(clipPosition, 0.0, 1.0);
+    vIsSummer = (gl_InstanceID < SUMMER_COUNT) ? 1 : 0;
+    vLocalPosition = aPosition;
 }`;
 
-    const particleFS = `#version 300 es
+            const particleFragmentSource = `#version 300 es
 precision highp float;
 flat in int vIsSummer;
-in vec2 vQuad;
+in vec2 vLocalPosition;
 uniform vec3 uSummerColor;
 uniform vec3 uWinterColor;
 out vec4 outColor;
@@ -210,111 +258,109 @@ void main() {
     if (vIsSummer == 1) {
         outColor = vec4(uSummerColor, 1.0);
     } else {
-        if (length(vQuad) > 1.0) discard;
+        if (length(vLocalPosition) > 1.0) discard;
         outColor = vec4(uWinterColor, 1.0);
     }
 }`;
 
-    logicProgram = linkProgram(fullscreenVS, logicFS);
-    voronoiProgram = linkProgram(fullscreenVS, voronoiFS);
-    lineProgram = linkProgram(lineVS, lineFS);
-    particleProgram = linkProgram(particleVS, particleFS);
+            logicProgram = linkProgram(fullscreenVertexSource, logicFragmentSource);
+            voronoiProgram = linkProgram(fullscreenVertexSource, voronoiFragmentSource);
+            lineProgram = linkProgram(lineVertexSource, lineFragmentSource);
+            particleProgram = linkProgram(particleVertexSource, particleFragmentSource);
 
-    logicStateLoc = gl.getUniformLocation(logicProgram, 'uState');
-    logicDtLoc = gl.getUniformLocation(logicProgram, 'uDt');
-    voronoiStateLoc = gl.getUniformLocation(voronoiProgram, 'uState');
-    lineStateLoc = gl.getUniformLocation(lineProgram, 'uState');
-    lineNeighborLoc = gl.getUniformLocation(lineProgram, 'uNeighbor');
-    lineResolutionLoc = gl.getUniformLocation(lineProgram, 'uResolution');
-    particleStateLoc = gl.getUniformLocation(particleProgram, 'uState');
-    particleResolutionLoc = gl.getUniformLocation(particleProgram, 'uResolution');
-    particleSizeLoc = gl.getUniformLocation(particleProgram, 'uSize');
-    uSummerColorLoc = gl.getUniformLocation(particleProgram, 'uSummerColor');
-    uWinterColorLoc = gl.getUniformLocation(particleProgram, 'uWinterColor');
-}
+            logicUStateLoc = gl.getUniformLocation(logicProgram, 'uState');
+            logicUDtLoc = gl.getUniformLocation(logicProgram, 'uDt');
+            voronoiUStateLoc = gl.getUniformLocation(voronoiProgram, 'uState');
+            lineUStateLoc = gl.getUniformLocation(lineProgram, 'uState');
+            lineUWriteOnlyLoc = gl.getUniformLocation(lineProgram, 'uWriteOnly');
+            lineUResolutionLoc = gl.getUniformLocation(lineProgram, 'uResolution');
+            particleUStateLoc = gl.getUniformLocation(particleProgram, 'uState');
+            particleUResolutionLoc = gl.getUniformLocation(particleProgram, 'uResolution');
+            particleUSizeLoc = gl.getUniformLocation(particleProgram, 'uSize');
+            particleUSummerColorLoc = gl.getUniformLocation(particleProgram, 'uSummerColor');
+            particleUWinterColorLoc = gl.getUniformLocation(particleProgram, 'uWinterColor');
+        }
 
-function makeParticles() {
-    const data = new Float32Array(1308 * 4);
-    for (let i = 0; i < 1308; i++) {
-        data[i * 4 + 0] = Math.random() * 987;
-        data[i * 4 + 1] = Math.random() * 987;
-        data[i * 4 + 2] = 0;
-        data[i * 4 + 3] = 0;
-    }
-    gl.bindTexture(gl.TEXTURE_2D, pocketA.tex);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1308, 1, gl.RGBA, gl.FLOAT, data);
-    gl.bindTexture(gl.TEXTURE_2D, pocketB.tex);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1308, 1, gl.RGBA, gl.FLOAT, data);
-}
+        function makeParticles() {
+            const particleData = new Float32Array(TOTAL_PARTICLE_COUNT * 4);
+            for (let i = 0; i < TOTAL_PARTICLE_COUNT; i++) {
+                particleData[i * 4 + 0] = Math.random() * CANVAS_SIZE;
+                particleData[i * 4 + 1] = Math.random() * CANVAS_SIZE;
+                particleData[i * 4 + 2] = 0;
+                particleData[i * 4 + 3] = 0;
+            }
 
-function setupUniforms() {
-    gl.useProgram(particleProgram);
-    gl.uniform3f(uSummerColorLoc, 1.0, 1.0, 0.0);
-    gl.uniform3f(uWinterColorLoc, 0.0, 0.0, 1.0);
-}
+            gl.bindTexture(gl.TEXTURE_2D, pocketA.texture);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0,
+                STATE_TEXTURE_WIDTH, STATE_TEXTURE_HEIGHT,
+                gl.RGBA, gl.FLOAT, particleData);
 
-function logic() {
-    gl.useProgram(logicProgram);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, pocketB.fbo);
-    gl.viewport(0, 0, 1308, 1);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, pocketA.tex);
-    gl.uniform1i(logicStateLoc, 0);
-    gl.uniform1f(logicDtLoc, 1.0 / 60.0);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
-    [pocketA, pocketB] = [pocketB, pocketA];
-}
+            gl.bindTexture(gl.TEXTURE_2D, pocketB.texture);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0,
+                STATE_TEXTURE_WIDTH, STATE_TEXTURE_HEIGHT,
+                gl.RGBA, gl.FLOAT, particleData);
+        }
 
-function draw() {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, 987, 987);
+        function setupUniforms() {
+            gl.useProgram(particleProgram);
+            gl.uniform3f(particleUSummerColorLoc, 1.0, 1.0, 0.0);
+            gl.uniform3f(particleUWinterColorLoc, 0.0, 0.0, 1.0);
+        }
 
-    gl.useProgram(voronoiProgram);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, pocketA.tex);
-    gl.uniform1i(voronoiStateLoc, 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
+        function logic() {
+            gl.useProgram(logicProgram);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, pocketB.framebuffer);
+            gl.viewport(0, 0, STATE_TEXTURE_WIDTH, STATE_TEXTURE_HEIGHT);
+            bindSampler(logicUStateLoc, pocketA.texture, 0);
+            gl.uniform1f(logicUDtLoc, DT);
+            drawFullscreenQuad();
+            [pocketA, pocketB] = [pocketB, pocketA];
+        }
 
-    gl.useProgram(lineProgram);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, pocketA.tex);
-    gl.uniform1i(lineStateLoc, 0);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, texNeighbor);
-    gl.uniform1i(lineNeighborLoc, 1);
-    gl.uniform2f(lineResolutionLoc, 987, 987);
-    gl.drawArraysInstanced(gl.LINES, 0, 2, 1308);
+        function draw() {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.viewport(0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-    gl.useProgram(particleProgram);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, pocketA.tex);
-    gl.uniform1i(particleStateLoc, 0);
-    gl.uniform2f(particleResolutionLoc, 987, 987);
-    gl.uniform1f(particleSizeLoc, 3.0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, quadVBO);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 1308);
-}
+            // Voronoi cell edges (per-pixel computation)
+            gl.useProgram(voronoiProgram);
+            bindSampler(voronoiUStateLoc, pocketA.texture, 0);
+            drawFullscreenQuad();
 
-function snapShot() {
-    const data = new Float32Array(1308 * 4);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, pocketA.fbo);
-    gl.readPixels(0, 0, 1308, 1, gl.RGBA, gl.FLOAT, data);
-    return data;
-}
+            // Nearest-neighbor lines
+            gl.useProgram(lineProgram);
+            bindSampler(lineUStateLoc, pocketA.texture, 0);
+            bindSampler(lineUWriteOnlyLoc, texWriteOnly, 1);
+            gl.uniform2f(lineUResolutionLoc, CANVAS_SIZE, CANVAS_SIZE);
+            gl.drawArraysInstanced(gl.LINES, 0, 2, TOTAL_PARTICLE_COUNT);
 
-makeOffscreenCanvas();
-makeParticles();
-setupUniforms();
-console.log(snapShot());
+            // Particles: squares for summer, circles for winter
+            gl.useProgram(particleProgram);
+            bindSampler(particleUStateLoc, pocketA.texture, 0);
+            gl.uniform2f(particleUResolutionLoc, CANVAS_SIZE, CANVAS_SIZE);
+            gl.uniform1f(particleUSizeLoc, PARTICLE_RADIUS);
+            drawInstancedQuad(TOTAL_PARTICLE_COUNT);
+        }
 
-function frame() {
-    logic();
-    draw();
-    requestAnimationFrame(frame);
-}
-frame();
-</script>
+        function snapShot() {
+            const particleData = new Float32Array(TOTAL_PARTICLE_COUNT * 4);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, pocketA.framebuffer);
+            gl.readPixels(0, 0, STATE_TEXTURE_WIDTH, STATE_TEXTURE_HEIGHT,
+                gl.RGBA, gl.FLOAT, particleData);
+            return particleData;
+        }
+
+        makeOffscreenCanvas();
+        makeParticles();
+        setupUniforms();
+        console.log(snapShot());
+
+        function frame() {
+            logic();
+            draw();
+            requestAnimationFrame(frame);
+        }
+        frame();
+    </script>
 </body>
+
 </html>
