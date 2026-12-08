@@ -875,3 +875,63 @@ while (1) {
     if (unparsed.size == lastSize) break
     lastSize = unparsed.size
 }
+
+
+//I give up. I'm doing linear algebra.
+
+const determinant = (mat) => { //along row 0
+    if (mat.length == 1) return mat[0][0]
+    return mat[0].reduce((s, t, i) =>
+        s +
+        (-1) ** i * t * determinant(
+            mat.slice(1).map(r => r.filter((_, j) => j != i))
+        ), 0
+    )
+}
+
+
+const inverse = (mat) => {
+    const adjoint = mat.map((r, i) => r.map((e, j) =>
+        (-1) ** (i + j) *
+        determinant(
+            mat.filter((_, a) => a != j).map(q => q.filter((_, b) => b != i))
+        )
+    ))
+    const det = mat[0].reduce((s, t, i) => s + t * adjoint[i][0]) //silly transposed.
+    return adjoint.map(x => x.map(y => y / det))
+}
+
+
+const betweens = Array.from(unparsed).filter(x => x.length == 6).map(x => [x[0], x.at(-3), x.at(-1)])
+const moves = Array.from(unparsed).filter(x => x.length == 5).map(x => [x[0], x.at(-1)])
+const relevants = new Set(Array.from(unparsed).find(x => x.includes("X")).filter(y => !y.includes(",") && y == y.toUpperCase()))
+const undecided = new Set(unparsed)
+const rowsData = new Set()
+
+while (1) {
+    const relevantsSize = relevants.size
+    undecided.forEach(x => {
+        if (x.some(y => y == y.toUpperCase() && !y.includes(",") && relevants.has(y))) {
+            undecided.delete(x)
+            x.filter(y => !y.includes(",") && y == y.toUpperCase()).forEach(y => relevants.add(y))
+            rowsData.add(x)
+        }
+    })
+
+
+    if (relevants.size = relevantsSize) break
+}
+
+
+{
+    const r = Array.from(relevants)
+    const m = Array.from(rowsData).map(k => k.filter(x => relevants.has(x)).map(x => r.indexOf(x)))
+    console.log(m)
+    const outmat = m.map(x => Array(r.length).fill(0))
+    m.forEach(([a, b, c], i) => {
+        outmat[i][a] = 1
+        outmat[i][b] = 1
+        outmat[i][c] = -2
+    })
+    console.log(outmat)
+}
