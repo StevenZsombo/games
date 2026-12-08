@@ -824,13 +824,101 @@ RMN is +62,+159 from RJMCV
 NC is -238,+3 from HB
 TMMMWP is between TJHNBT and JMNWW
 HSCG is between BRVDHQ and SHG`.split("\n").map(x => x.split(" "))
-const inp = inp2
-
+const inp = inp2.map(x => x.slice())
+//[    11278,    17385] //SOMEHOW BAD
 const known = new Map()
 
 const unparsed = new Set(inp)
 
 const getNumberAsArray = line => line.find(x => x.includes(",")).split(",").map(x => +x)
+
+const isName = str => str == str.toUpperCase?.() && !str.includes(",")
+
+let trackX = new Set()
+//oneDiff run
+const sets = []
+for (let iii = 0; iii < 100; iii++) {
+    const equivalents = [];
+    [...unparsed].forEach(((x, xIND) => {//single difference
+        if (x[2] == "at") return
+        [...unparsed].forEach((y, yIND) => {
+            if (xIND <= yIND) return
+            if (y[2] == "at") return
+            if (x === y) return
+            if (x.length != y.length) return
+            if (x.includes("from")) {
+                if (x[0] == y[0]) equivalents.push([x.at(-1), y.at(-1)])
+                else if (x.at(-1) == y.at(-1)) equivalents.push([x[0], y[0]])
+            } else if (x.includes("between")) {
+                for (const [a, b, c] of [[0, 3, 5], [3, 5, 0], [5, 0, 3]]) {
+                    if ((x[a] == y[a]) && (x[b] == x[b])) equivalents.push([x[c], y[c]])
+                }
+            }
+            else { throw new Error("u wot m98?") }
+            /*
+            const zipped = x.map((k, i) => [k, y[i]]).filter(([a, b]) => isName(a))
+            const diffs = zipped.filter(([a, b]) => a != b)
+            if (diffs.length != 1) return
+            //replace ALL diff[0] everywhere with diff[1].
+            const d = diffs[0]
+            unparsed.forEach(row => {
+                row.forEach((k, i) => {
+                    if (k == d[1] && k != d[0]) {
+                        const bef = row.join(" ")
+                        row[i] = d[0]
+                        const aft = row.join(" ")
+                        // console.log(bef, "->", aft)
+                        hit = true
+                    }
+                })
+            })
+*/
+        })
+    }))
+    const equivAndDiff = equivalents.filter(x => x[0] != x[1]) //just in case
+
+    equivAndDiff.forEach(x => {
+        const hit = sets.find(y => y.has(x[0]) || y.has(x[1]))
+        if (hit) { hit.add(x[0]); hit.add(x[1]) }
+        else sets.push(new Set(x))
+    })
+    const sss =
+        Array.from(
+            new Set(
+                sets
+                    .map(x => Array.from(x))//is now an array
+                    .map(x => x.sort().reverse())//in order
+                    .map(x => x.join(";"))//joined
+            )//deduplicated
+        )//back into an array of now *strings
+            .map(x => x.split(";")) //array of now string arrays
+    let anyRep = false
+    unparsed.forEach(row => {
+        row.forEach((w, i) => {
+            const hit = sss.find(k => k.includes(w))
+            if (!hit) return
+            if (row[i] == hit[0]) return
+            row[i] = hit[0]
+            anyRep = true
+        })
+    })
+    {
+        // const XXXX = sss.filter(x => x.filter(y => trackX.has(y)))
+        // XXXX.forEach(k => k.forEach(y => trackX.add(y)))
+    }
+    // console.log(sets)
+    // console.log(sss)
+    if (sss.some(x => x.some(y => y.includes("X")))) console.log("sss", sss)
+    if (!anyRep) break
+}
+//deduplication
+console.log(unparsed)
+{
+    const upb = [...unparsed]
+    const uuu = Array.from(new Set(upb.map(x => x.join("*")))).map(x => x.split("*"))
+    unparsed.clear()
+    uuu.forEach(x => unparsed.add(x))
+}
 
 const tryParse = line => {
     if (line.includes("at")) {
@@ -902,8 +990,12 @@ const inverse = (mat) => {
 }
 
 
+
 const betweens = Array.from(unparsed).filter(x => x.length == 6).map(x => [x[0], x.at(-3), x.at(-1)])
 const moves = Array.from(unparsed).filter(x => x.length == 5).map(x => [x[0], x.at(-1)])
+
+
+
 const relevants = new Set(Array.from(unparsed).find(x => x.includes("X")).filter(y => !y.includes(",") && y == y.toUpperCase()))
 const undecided = new Set(unparsed)
 const rowsData = new Set()
@@ -935,3 +1027,4 @@ while (1) {
     })
     console.log(outmat)
 }
+
