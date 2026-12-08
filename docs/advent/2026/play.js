@@ -827,14 +827,58 @@ HSCG is between BRVDHQ and SHG`.split("\n").map(x => x.split(" "))
 const inp = inp2.map(x => x.slice())
 //[    11278,    17385] //SOMEHOW BAD
 const known = new Map()
+const knownSET = (a, b) => {
+    if (known.has(a)) {
+        if (known.get(a).some((x, i) => x != b[i]))
+            console.error("known already set", a, known.get(a), "->", b)
+    }
+    known.set(a, b)
+}
 
 const unparsed = new Set(inp)
 
 const getNumberAsArray = line => line.find(x => x.includes(",")).split(",").map(x => +x)
 
 const isName = str => str == str.toUpperCase?.() && !str.includes(",")
+const sets = []
+while (1) {
+    let anyMore = false
+    unparsed.forEach((x, xIND) => {
+        unparsed.forEach((y, yIND) => {
+            if (xIND <= yIND) return
+            if (x.length != y.length) return //4,5,6 ~ at from between
+            const diffs = x.filter((k, i) => k != y[i])
+            if (diffs.length != 1) return
+            const d = [diffs[0], y.find((k, i) => k != x[i])]
+            if (d.includes(",")) return //it's the number
+            const hit = sets.find(x => x.has(d[0]) || x.has(d[1]))
+            if (hit) {
+                if (!(hit.has(d[0])) && hit.has(d[1])) {
+                    anyMore = true
+                    hit.add(d[0]); hit.add(d[1])
+                }
+            }
+            else {
+                sets.push(new Set(d))
+                anyMore = true
+            }
+        })
+    })
 
-let trackX = new Set()
+
+    if (!anyMore) break
+}
+
+//the big replace
+const setsFirst = sets.map(x => [x, [...x].sort().reverse()[0]])
+unparsed.forEach(row => {
+    row.forEach((w, i) => {
+        const hit = setsFirst.find(x => x[0].has(w))
+        if (hit) row[i] = hit[1]
+    })
+})
+
+/*
 //oneDiff run
 const sets = []
 for (let iii = 0; iii < 100; iii++) {
@@ -847,6 +891,9 @@ for (let iii = 0; iii < 100; iii++) {
             if (x === y) return
             if (x.length != y.length) return
             if (x.includes("from")) {
+                const N = getNumberAsArray(x)
+                const M = getNumberAsArray(y)
+                if (M[0] != N[0] || M[1] != N[1]) return
                 if (x[0] == y[0]) equivalents.push([x.at(-1), y.at(-1)])
                 else if (x.at(-1) == y.at(-1)) equivalents.push([x[0], y[0]])
             } else if (x.includes("between")) {
@@ -855,24 +902,6 @@ for (let iii = 0; iii < 100; iii++) {
                 }
             }
             else { throw new Error("u wot m98?") }
-            /*
-            const zipped = x.map((k, i) => [k, y[i]]).filter(([a, b]) => isName(a))
-            const diffs = zipped.filter(([a, b]) => a != b)
-            if (diffs.length != 1) return
-            //replace ALL diff[0] everywhere with diff[1].
-            const d = diffs[0]
-            unparsed.forEach(row => {
-                row.forEach((k, i) => {
-                    if (k == d[1] && k != d[0]) {
-                        const bef = row.join(" ")
-                        row[i] = d[0]
-                        const aft = row.join(" ")
-                        // console.log(bef, "->", aft)
-                        hit = true
-                    }
-                })
-            })
-*/
         })
     }))
     const equivAndDiff = equivalents.filter(x => x[0] != x[1]) //just in case
@@ -890,7 +919,7 @@ for (let iii = 0; iii < 100; iii++) {
                     .map(x => x.sort().reverse())//in order
                     .map(x => x.join(";"))//joined
             )//deduplicated
-        )//back into an array of now *strings
+        )//back into an array of now ;strings
             .map(x => x.split(";")) //array of now string arrays
     let anyRep = false
     unparsed.forEach(row => {
@@ -908,9 +937,10 @@ for (let iii = 0; iii < 100; iii++) {
     }
     // console.log(sets)
     // console.log(sss)
-    if (sss.some(x => x.some(y => y.includes("X")))) console.log("sss", sss)
+    // if (sss.some(x => x.some(y => y.includes("X")))) console.log("sss", sss)
     if (!anyRep) break
 }
+    */
 //deduplication
 console.log(unparsed)
 {
@@ -920,21 +950,23 @@ console.log(unparsed)
     uuu.forEach(x => unparsed.add(x))
 }
 
+
+
 const tryParse = line => {
     if (line.includes("at")) {
-        known.set(line[0], getNumberAsArray(line))
+        knownSET(line[0], getNumberAsArray(line))
         unparsed.delete(line)
     }
     else if (line.includes("from")) {
         if (known.has(line.at(-1))) {
             const [dx, dy] = getNumberAsArray(line)
             const [ox, oy] = known.get(line.at(-1))
-            known.set(line[0], [ox + dx, oy + dy])
+            knownSET(line[0], [ox + dx, oy + dy])
             unparsed.delete(line)
-        } if (known.has(line[0])) {
+        } else if (known.has(line[0])) {
             const [dx, dy] = getNumberAsArray(line)
             const [bx, by] = known.get(line[0])
-            known.set(line.at(-1), [bx - dx, by - dy])
+            knownSET(line.at(-1), [bx - dx, by - dy])
             unparsed.delete(line)
         }
     }
@@ -943,17 +975,23 @@ const tryParse = line => {
         const b = known.get(line.at(-3))
         const m = known.get(line[0])
         if (a !== undefined && b !== undefined) {
-            known.set(line[0], [a[0] + b[0], a[1] + b[1]].map(x => x / 2))
+            knownSET(line[0], [a[0] + b[0], a[1] + b[1]].map(x => x / 2))
             unparsed.delete(line)
         } else if (a !== undefined && m !== undefined) {
             // m =(a+b)/2 so 2m = a+b so b=2m-a
-            known.set(line.at(-3), [2 * m[0] - a[0], 2 * m[1] - a[1]])
+            knownSET(line.at(-3), [2 * m[0] - a[0], 2 * m[1] - a[1]])
             unparsed.delete(line)
         } else if (b !== undefined && m !== undefined) {
-            known.set(line.at(-1), [2 * m[0] - b[0], 2 * m[1] - b[1]])
+            knownSET(line.at(-1), [2 * m[0] - b[0], 2 * m[1] - b[1]])
             unparsed.delete(line)
-        }
-    } else throw new Error("u wot m8?")
+        } /*else if ( a != undefined || b != undefined || m != undefined) {
+            unparsed.delete(line) //SPECIAL a,b,-2m
+            unparsed.add(["SPECIAL", a ? a.join(",") : line.at(-1), b ? b.join(",") : line.at(-1), m ? m.map(x => -2 * x).join(",") : line[0]])
+        }*/
+    } else if (line[0] == "SPECIAL") {
+
+    }
+    else throw new Error("u wot m8?")
 }
 
 const run = () => unparsed.forEach(tryParse)
@@ -998,33 +1036,30 @@ const moves = Array.from(unparsed).filter(x => x.length == 5).map(x => [x[0], x.
 
 const relevants = new Set(Array.from(unparsed).find(x => x.includes("X")).filter(y => !y.includes(",") && y == y.toUpperCase()))
 const undecided = new Set(unparsed)
-const rowsData = new Set()
-
-while (1) {
+// const rowsData = new Set()
+let doubleCheck = 200
+while (doubleCheck) {
     const relevantsSize = relevants.size
     undecided.forEach(x => {
         if (x.some(y => y == y.toUpperCase() && !y.includes(",") && relevants.has(y))) {
             undecided.delete(x)
             x.filter(y => !y.includes(",") && y == y.toUpperCase()).forEach(y => relevants.add(y))
-            rowsData.add(x)
+            // rowsData.add(x)
         }
     })
 
-
-    if (relevants.size = relevantsSize) break
+    if (relevants.size = relevantsSize) doubleCheck--
 }
+const rowsData = [...unparsed].filter(x => x.some(y => relevants.has(y)))
+const tagOnly = rowsData.map(x => x.filter(isName))
+const chain = []
 
+while (1) {
+    const anyHit = false
+    tagOnly.forEach((x, y) => {
 
-{
-    const r = Array.from(relevants)
-    const m = Array.from(rowsData).map(k => k.filter(x => relevants.has(x)).map(x => r.indexOf(x)))
-    console.log(m)
-    const outmat = m.map(x => Array(r.length).fill(0))
-    m.forEach(([a, b, c], i) => {
-        outmat[i][a] = 1
-        outmat[i][b] = 1
-        outmat[i][c] = -2
     })
-    console.log(outmat)
-}
 
+
+    if (!anyHit) break
+}
