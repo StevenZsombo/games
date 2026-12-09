@@ -992,7 +992,7 @@ const relevants = new Set(Array.from(unparsed).find(x => x.includes("X")).filter
 const undecided = new Set(unparsed)
 const rowsData = new Set()
 
-while (1) {
+for (let iii = 0; iii < 100; iii++) {
     const relevantsSize = relevants.size
     undecided.forEach(x => {
         if (x.some(y => y == y.toUpperCase() && !y.includes(",") && relevants.has(y))) {
@@ -1003,7 +1003,7 @@ while (1) {
     })
 
 
-    if (relevants.size = relevantsSize) break
+    // if (relevants.size = relevantsSize) break
 }
 
 
