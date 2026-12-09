@@ -218,7 +218,7 @@ const gameOver = () => {
     lives = "Game over!" //just change the message
 }
 const getHit = (e) => {
-    createParticle(e)
+    // createParticle(e)
     e.hp -= 1
     e.on_hit?.()
     if (e.hp <= 0) {
