@@ -91,9 +91,9 @@ const inputs = () => {
     }
 
 
-    if (mouseHeld) {
-        shoot()
-    }
+    // if (mouseHeld) {
+    shoot()
+    // }
 
     if (keysHeld["1"]) { shotgun() }
     if (keysHeld["2"]) { explode() }
@@ -117,17 +117,62 @@ const createParticle = (obj) => {
         particles.add(p)
     })
 }
+
+const whereToAim = () => {
+    const enemy = [...enemies][0]; if (!enemy) return { x: mouseX, y: mouseY, b: 400 }//select first enemy if available
+    //Your inputs, do not modify
+    const p = enemy //target position p.x, p.y
+    const m = player //your position, m.x, m.y
+    const v = { x: enemy.vx, y: enemy.vy }//target velocity, v.x, v.y
+    const b = 400 //bullet speed
+    //Your outputs, do not modify
+    let x, y //which coordinates to aim at
+    //Your code goes here:
+    //Modify as you see fit. You can define new variables too.
+
+
+    /*
+    //Max's iterative solution - very good, not exact, requires a lot of computation
+    let U = p.x, V = p.y
+    let t, dist
+    for (let i = 0; i < 10; i++) {
+        dist = Math.hypot(U - m.x, V - m.y)
+        t = dist / b
+        U = p.x + t * v.x
+        V = p.y + t * v.y
+    }
+    x = U
+    y = V
+    */
+
+    //Exact method by solving the quadratic. Super fast and as accurate as possible.
+    let d = { x: p.x - m.x, y: p.y - m.y }
+    let A = v.x * v.x + v.y * v.y - b * b
+    let B = 2 * d.x * v.x + 2 * d.y + v.y
+    let C = d.x * d.x + d.y * d.y + 2 * d.x + 2 * d.y
+    let t = (-B - Math.sqrt(B * B - 4 * A * C)) / (2 * A)
+    x = p.x + t * v.x
+    y = p.y + t * v.y
+
+
+
+    //This is the return statement, do not modify it
+    return { x, y, b }
+}
+
 const bullets = new Set()
+let BULLET_SIZE = 3
 const createBullet = () => {
+    const { x, y, b } = whereToAim()
     const bullet = {
         x: player.x,
         y: player.y,
-        vx: mouseX - player.x,
-        vy: mouseY - player.y,
-        radius: 3,
+        vx: x - player.x,
+        vy: y - player.y,
+        radius: BULLET_SIZE,
         color: "black"
     }
-    setSpeed(bullet, 400)
+    setSpeed(bullet, b)
     bullets.add(bullet)
     return bullet
 }
@@ -186,7 +231,7 @@ const logic = (dt) => {
     move(player, dt)
     stopOnBounds(player)
 
-    spawnEnemies()
+    // spawnEnemies()
 
     enemies.forEach((e) => { move(e, dt) })
     bullets.forEach((e) => { move(e, dt) })
@@ -198,9 +243,9 @@ const logic = (dt) => {
                 getHit(e)
             }
         })
-        if (checkCollision(e, player)) {
-            takeDamage(e)
-        }
+        // if (checkCollision(e, player)) {
+        //     takeDamage(e)
+        // }
     })
     enemies.forEach(bounceOnBounds)
     bullets.forEach(lazyRemoveOnBouds)
@@ -218,7 +263,7 @@ const gameOver = () => {
     lives = "Game over!" //just change the message
 }
 const getHit = (e) => {
-    createParticle(e)
+    // createParticle(e)
     e.hp -= 1
     e.on_hit?.()
     if (e.hp <= 0) {
@@ -252,6 +297,7 @@ const graphics = () => {
     ctx.textBaseline = "top"
     ctx.font = "24px Times"
     ctx.fillText("Lives: " + lives, 0, 0)
+    ctx.fillText("Hits: " + (1_000_000 - bob.hp), 0, 24)
 }
 
 
@@ -384,13 +430,16 @@ const makeBulletEnemy = (x, y) => {
     bully.on_bounce = () => { enemies.delete(bully) }
 }
 
+const bob = makeEnemy()
+bob.hp = 1_000_000
+bob.radius = 5
 
 //gameloop
 let lastLoop = time()
 const gameloop = () => {
     const dt = time() - lastLoop
     inputs()
-    logic(dt)
+    logic(dt / 5)
     graphics()
     lastLoop = time()
     if (lives > 0) {
