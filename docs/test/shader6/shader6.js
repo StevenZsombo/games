@@ -1,4 +1,4 @@
-const PARTICLES_CAP = 1000
+const PARTICLES_CAP = 1500 // 15000 //for dedicated GPU
 let particlesCount = PARTICLES_CAP
 let W = 600
 let H = 600
