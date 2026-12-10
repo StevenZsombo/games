@@ -8,7 +8,6 @@ class ShaderStuff {
         this.canvas = document.createElement('canvas');
         this.canvas.width = canvasWidth;
         this.canvas.height = canvasHeight;
-        document.body.appendChild(this.canvas);
 
         this.gl = this.canvas.getContext('webgl2');
         this.gl.getExtension('EXT_color_buffer_float');
@@ -37,6 +36,7 @@ class ShaderStuff {
         this.updatePrograms = [];
         this.drawPrograms = [];
         this.drawPointsPrograms = [];
+        this.drawLinesPrograms = [];
 
         this.update_before = null;
         this.update_after = null;
@@ -77,38 +77,27 @@ class ShaderStuff {
         }
         return shader;
     }
-    /**
-     * Compiles, links, and optionally attaches a per-program setup callback.
-     *
-     * `#version 300 es` is prepended automatically — do NOT include it.
-     *
-     * `setup(program)` runs every time the class draws with this program,
-     * AFTER `gl.useProgram(program)` and AFTER `uState`/`uDt` are bound.
-     * Access the context via `this.gl` inside the callback (bind it, or use
-     * an arrow function so `this` is the ShaderStuff instance).
-     *
-     * @param {string} vertexSource   GLSL ES 3.00 vertex shader, no `#version`.
-     * @param {string} fragmentSource GLSL ES 3.00 fragment shader, no `#version`.
-     * @param {function(WebGLProgram): void} [setup]
-     * @returns {WebGLProgram}
-     */
+
     linkProgram(vertexSource, fragmentSource, setup) {
         const gl = this.gl;
         const vertexShader = this._compileShader(gl.VERTEX_SHADER,
-            "#version 300 es\n" + vertexSource);
+            vertexSource.startsWith("#version 300 es")
+                ? vertexSource
+                : "#version 300 es\n" + vertexSource);
         const fragmentShader = this._compileShader(gl.FRAGMENT_SHADER,
-            "#version 300 es\n" + fragmentSource);
+            fragmentSource.startsWith("#version 300 es")
+                ? fragmentSource
+                : "#version 300 es\n" + fragmentSource);
         const program = gl.createProgram();
         gl.attachShader(program, vertexShader);
         gl.attachShader(program, fragmentShader);
         gl.linkProgram(program);
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-            console.log('Program link error:', gl.getProgramInfoLog(program));
+            console.error('Program link error:', gl.getProgramInfoLog(program));
         }
         program.__setup = setup || null;
         return program;
     }
-
 
     _bindSampler(location, texture, unit) {
         const gl = this.gl;
@@ -148,7 +137,7 @@ class ShaderStuff {
             this._bindSampler(uStateLoc, this.pocketA.texture, 0);
             const uDtLoc = gl.getUniformLocation(program, 'uDt');
             if (uDtLoc !== null) gl.uniform1f(uDtLoc, dt);
-            if (program.__setup) program.__setup(gl, program);
+            if (program.__setup) program.__setup(program);
             this._drawFullscreenQuad();
         }
         if (this.update_after) this.update_after();
@@ -177,6 +166,14 @@ class ShaderStuff {
             this._bindSampler(uStateLoc, this.pocketA.texture, 0);
             if (program.__setup) program.__setup(program);
             gl.drawArrays(gl.POINTS, 0, this.stateSize);
+        }
+
+        for (const program of this.drawLinesPrograms) {
+            gl.useProgram(program);
+            const uStateLoc = gl.getUniformLocation(program, 'uState');
+            this._bindSampler(uStateLoc, this.pocketA.texture, 0);
+            if (program.__setup) program.__setup(program);
+            gl.drawArraysInstanced(gl.LINES, 0, 2, this.stateSize);
         }
 
         if (this.draw_after) this.draw_after();

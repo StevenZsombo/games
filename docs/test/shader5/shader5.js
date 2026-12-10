@@ -1,7 +1,10 @@
 const PARTICLES_CAP = 10_000
-let particlesCount = 500
+let particlesCount = PARTICLES_CAP
 let W = 600
 let H = 600
+let PUSH_DISTANCE = 50
+let CONNECT_DISTANCE = 20
+let mX, mY
 
 let particles =
     new Float32Array(
@@ -17,7 +20,10 @@ const gl = SS.gl
 SS.feed(particles)
 document.body.appendChild(SS.canvas)
 SS.canvas.style.background = "gray"
-
+SS.canvas.addEventListener("mousemove", (ev) => {
+    mX = ev.offsetX
+    mY = ev.offsetY
+})
 
 const moveP = SS.linkProgram(
     `precision highp float;
@@ -29,6 +35,7 @@ const moveP = SS.linkProgram(
     uniform sampler2D uState;
     uniform float uDt;
     uniform int uCount;
+    uniform vec2 uMouse;
     layout(location = 0) out vec4 outState;
     layout(location = 1) out vec4 outWriteOnly;
     void main(){
@@ -36,18 +43,26 @@ const moveP = SS.linkProgram(
     vec4 s = texelFetch(uState, ivec2(i,0),0);
     if (i < uCount){
     vec4 pos = vec4(s.x + s.z*uDt,s.y+s.w*uDt,s.z,s.w);
+    float dist = distance(uMouse,pos.xy);
+    if (dist < ${PUSH_DISTANCE.toFixed(1)}){
+        pos.xy -= (uMouse-pos.xy)/dist * ${PUSH_DISTANCE.toFixed(1)};
+    }
     if (pos.x < 0.0) {pos.x = ${W.toFixed(1)};}
-    if (pos.x >=${W.toFixed(1)}) {pos.x = 0.0;}
+    if (pos.x >${W.toFixed(1)}) {pos.x = 0.0;}
     if (pos.y < 0.0) {pos.y = ${H.toFixed(1)};}
-    if (pos.y >=${H.toFixed(1)}) {pos.y = 0.0;}
+    if (pos.y >${H.toFixed(1)}) {pos.y = 0.0;}
     outState = pos;
     }
     else {outState = s;}
     outWriteOnly=vec4(0.0);
     }`
-    , () => gl.uniform1i(uCount, particlesCount)
+    , () => {
+        gl.uniform1i(uCount, particlesCount)
+        gl.uniform2f(uMouse, mX, mY)
+    }
 )
 const uCount = gl.getUniformLocation(moveP, "uCount")
+const uMouse = gl.getUniformLocation(moveP, "uMouse")
 SS.updatePrograms.push(moveP)
 
 const drawP = SS.linkProgram(
@@ -70,6 +85,30 @@ const drawP = SS.linkProgram(
 )
 const uCountD = gl.getUniformLocation(drawP, "uCount")
 SS.drawPointsPrograms.push(drawP)
+
+
+
+
+const lineP = SS.linkProgram(
+    ``,
+    ``,
+    () => {
+
+    }
+)
+SS.drawLinesPrograms.push(lineP)
+
+
+
+
+
+
+
+
+
+
+
+
 
 let lastTime = performance.now()
 const gameloop = () => {
