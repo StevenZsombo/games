@@ -1,25 +1,37 @@
-const PARTICLES_CAP = 1500 // 15000 //for dedicated GPU
-let particlesCount = PARTICLES_CAP
+const ROW_SIZE = +prompt("ROWSIZE", 1500) // 15000 //for dedicated GPU
+const COL_SIZE = ROW_SIZE
+let particlesCount = ROW_SIZE * COL_SIZE
 let W = 600
 let H = 600
 let PUSH_DISTANCE = 50
 let CONNECT_DISTANCE = 100
 let mX, mY
 
-let particles =
+/*let particles =
     new Float32Array(
-        Array.from({ length: PARTICLES_CAP }, _ =>
+        Array.from({ length: ROW_SIZE * COL_SIZE }, _ =>
             [Math.random() * W, Math.random() * H,
             100 * (Math.random() - 0.5),
             100 * (Math.random() - 0.5)]) //x,y,vx,vy
             .flat()
     )
-
+*/
 const sm = new ShaderManager(W, H)
 const gl = sm.gl
-const pp = sm.createPingpong("pp", PARTICLES_CAP, 1)
-pp.write(particles)
-const wo = sm.createTexture("wo", 10_000, 1)
+const pp = sm.createPingpong("pp", ROW_SIZE, COL_SIZE)
+// pp.write(particles)
+for (let j = 0; j < COL_SIZE; j++) {
+    pp.write(
+        new Float32Array(
+            Array.from({ length: ROW_SIZE }, _ =>
+                [Math.random() * W, Math.random() * H,
+                100 * (Math.random() - 0.5),
+                100 * (Math.random() - 0.5)]) //x,y,vx,vy
+                .flat()
+        ), 0, j, ROW_SIZE, 1
+
+    )
+}
 document.body.appendChild(sm.canvas)
 // SS.canvas.style.background = "gray"
 sm.canvas.addEventListener("mousemove", (ev) => {
@@ -38,9 +50,9 @@ const moveP = sm.linkProgram(
     uniform vec2 uMouse;
     layout(location = 0) out vec4 outState;
     layout(location = 1) out vec4 outWriteOnly;
-    vec4 tf(int k){ return texelFetch(uState, ivec2(k,0),0); }
+    vec4 tf(int k){ return texelFetch(uState, ivec2(k % ${ROW_SIZE}, k / ${ROW_SIZE}),0); }
     void main(){
-    int i = int(gl_FragCoord.x);
+    int i = int(gl_FragCoord.y) * ${ROW_SIZE} + int(gl_FragCoord.x);
     vec4 s = tf(i);
     if (i < uCount){
     vec4 pos = vec4(s.x + s.z*uDt,s.y+s.w*uDt,s.z,s.w);
@@ -74,7 +86,7 @@ const drawP = sm.linkProgram(
     uniform sampler2D uState;
     uniform int uCount;
     void main(){
-    vec4 s = texelFetch(uState,ivec2(gl_VertexID,0),0);
+    vec4 s = texelFetch(uState,ivec2(gl_VertexID % ${ROW_SIZE} ,gl_VertexID / ${ROW_SIZE}),0);
     vec4 pos = ${ShaderSnippets.posWH("s.xy", W, H)}
     // vec4 pos = vec4(s.x/${W.toFixed(1)}*2.0-1.0,1.0-2.0/${H.toFixed(1)}*s.y,0.0,1.0);
     gl_PointSize = 3.0;
@@ -95,7 +107,7 @@ const drawP = sm.linkProgram(
     }
 )
 
-
+/*
 const lp2 = sm.linkProgram(
     `precision highp float;
     uniform sampler2D uState;
@@ -104,14 +116,14 @@ const lp2 = sm.linkProgram(
         int i = gl_InstanceID / 4;
         int which = gl_InstanceID % 4;
 
-        vec4 s = texelFetch(uState, ivec2(i, 0), 0);
+        vec4 s = texelFetch(uState, ivec2(i % ${ROW_SIZE},  i / ${ROW_SIZE}), 0);
         vec4 d = vec4(1e9);
         vec4 x = vec4(0.0);
         vec4 y = vec4(0.0);
 
         for (int k = i+1; k < uCount; k++) {
             // if (k == i) continue;
-            vec2 t = texelFetch(uState, ivec2(k, 0), 0).xy;
+            vec2 t = texelFetch(uState, ivec2(k % ${ROW_SIZE},  k / ${ROW_SIZE}), 0).xy;
             float dist = distance(s.xy, t);
             if (dist < d.x) {
                 d.yzw = d.xyz;
@@ -168,18 +180,20 @@ void main(){ outColor = vec4(1.0, 0.0, 0.0, 1.0); } `,
         //no out,
         names: ["uState"],
         mode: "lines",
-        count: PARTICLES_CAP * 4,
-        uniforms: { uCount: (gl, loc) => gl.uniform1i(loc, particlesCount) }
+        uniforms: { uCount: (gl, loc) => gl.uniform1i(loc, particlesCount) },
+        setup: function () { this.count = particlesCount * 4 }
     }
 )
-
+*/
 
 
 
 
 let lastTime = performance.now()
+let dt
 const gameloop = () => {
-    sm.run((performance.now() - lastTime) / 1000)
+    dt = (performance.now() - lastTime) / 1000
+    sm.run(dt)
     lastTime = performance.now()
     requestAnimationFrame(gameloop)
 }

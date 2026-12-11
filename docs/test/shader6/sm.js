@@ -39,141 +39,58 @@ class ShaderManager {
         return texture;
     }
 
-    createPingpong(name, width, height) {
+    createPingpong(name, width, height = 1) {
         const pingpong = new ShaderTexturePingpong(this.gl, width, height, name);
         this.textures[name] = pingpong;
         return pingpong;
     }
     /**
-     * Compiles a vertex/fragment pair, links it, and registers the resulting
-     * ShaderProgram in `this.programs` (run order = array order). Returns the
-     * program so you can keep a reference or call `destroy()` later.
-     *
-     * Both sources are GLSL ES 3.00. A `#version 300 es` line is prepended
-     * automatically unless one is already present, so you can omit it.
-     *
-     * ── Inputs ──────────────────────────────────────────────────────────
-     * Each texture in `opts.in` is bound to texture unit `i` and assigned to
-     * a `sampler2D` uniform in the shader. The uniform name is taken from
-     * `opts.uInputNames[i]` if provided, otherwise defaults to `uInput${i}`
-     * (e.g. `uInput0`, `uInput1`). Names are resolved per-index; you can
-     * name a subset and leave the rest default.
-     *
-     * Shader side:
-     *   uniform sampler2D uInput0;   // or whatever uInputNames[0] is
-     *   uniform sampler2D uInput1;
-     *
-     * ── Outputs ─────────────────────────────────────────────────────────
-     * `opts.out` is an array of texture targets.
-     *
-     *   out: []            → draw to the canvas (default framebuffer).
-     *   out: [tex]         → single-output pass into `tex`.
-     *   out: [a, b, ...]   → multi-render-target (MRT) into `a`, `b`, …
-     *
-     * For N outputs, the fragment shader must declare N outputs at
-     * `layout(location = 0..N-1)`:
-     *
-     *   layout(location = 0) out vec4 outA;
-     *   layout(location = 1) out vec4 outB;
-     *
-     * When an output is a `ShaderTexturePingpong`, the program writes into
-     * its `passive` side and the ping-pong swaps `active`/`passive` after
-     * the draw. So a program with the same ping-pong in `in` and `out`
-     * reads last frame's state, writes this frame's state, and advances
-     * the ping-pong automatically.
-     *
-     * ── Modes ───────────────────────────────────────────────────────────
-     *   'quad'   — draw 4 vertices from the manager's shared fullscreen-
-     *              quad VBO (attribute location 0 is a vec2 `aPosition`).
-     *              Use for fullscreen-per-texel passes.
-     *   'points' — draw `count` points; the VS uses `gl_VertexID` and must
-     *              set `gl_PointSize`. Do not declare vertex attributes.
-     *   'lines'  — draw `count` instanced 2-vertex lines; the VS uses both
-     *              `gl_InstanceID` (line index) and `gl_VertexID`
-     *              (0 = start, 1 = end). Do not declare vertex attributes.
-     *
-     * ── Uniforms set automatically ──────────────────────────────────────
-     *   uInput${i} / uInputNames[i]  sampler2D  (unit i, see Inputs above)
-     *   uDt                          float      (if declared; current dt)
-     *
-     * Everything else (`uCount`, `uResolution`, `uMouse`, colors, etc.) is
-     * set by you in `opts.setup(program)`, which runs after inputs and
-     * outputs are bound and before the draw call. Use
-     * `program.uniformLocation(name)` for cached lookups and
-     * `program.gl` for the WebGL2 context.
-     *
      * @param {string} vertexSource
-     *        GLSL ES 3.00 vertex shader source. May omit `#version`.
+     *        May omit `#version`
      * @param {string} fragmentSource
-     *        GLSL ES 3.00 fragment shader source. May omit `#version`.
+     *        May omit `#version`
      * @param {object} [opts]
      * @param {(ShaderTextureSimple|ShaderTexturePingpong)[]} [opts.in=[]]
-     *        Input textures, bound to units 0, 1, 2, … in array order.
+     *        uniform sampler2D uInput0 (or names[0] if set) and so on.
      * @param {(ShaderTextureSimple|ShaderTexturePingpong)[]} [opts.out=[]]
-     *        Output textures, attached to COLOR_ATTACHMENT0..N-1. Empty
-     *        array means draw to the canvas.
+     *        Output textures || draw to canvas.
+     *        Each pixel is vec4
      * @param {'quad'|'points'|'lines'} [opts.mode='quad']
-     *        Primitive shape for the draw call.
+     * mode = 'quad':
+     *        VS: Runs 4 times, painting per-pixel in the FS. Just use the snippet.
+     *        FS:
+     *        (reads) gl_FragCoord // WH mathY
+     *        (writes) layout(location = 0) out whatever || gl_FragColor
+     * mode = 'lines':
+     *        VS: 
+     *        Runs 2*count times.
+     *        (reads) gl_VertexID // (0 to count)
+     *        (reads) gl_InstanceID // (0 to 1)
+     *        (writes) gl_Position = vec4( x, y, 0.0, 1.0) // (-1 -> 1) mathY
+     *        (neat) all non-flat outputs are interpolated automatically
+     *        FS:
+     *        (reads) gl_FragCoord // WH mathY
+     *        (writes) gl_FragColor
+     * mode = 'points':
+     *        VS:
+     *        Runs count times.
+     *        (reads) gl_VertexID // (0 to count)
+     *        (writes) gl_PointSize // in pixels
+     *        (writes) gl_Position // (0 -> 1) mathY
+     *        FS:
+     *        (reads) gl_FragCoord // WH mathY
+     *        (writes) gl_FragColor
+     * 
      * @param {number} [opts.count]
      *        Primitive count for 'points' and 'lines' modes. Defaults to
-     *        `in[0].width * in[0].height` (particle count for an N×1
-     *        state texture). Ignored for 'quad'.
+     *        `in[0].width * in[0].height`. Ignored for 'quad'.
      * @param {string[]} [opts.names=[]]
-     *        Optional per-input sampler names. `uInputNames[i]`, when
-     *        defined, is used instead of the default `uInput${i}`.
-     *        Partial arrays are fine; missing entries fall back to the
-     *        default. Extra entries beyond `in.length` are ignored.
+     *        uniform sampler2D names[0]
      * @param {(program: ShaderProgram) => void} [opts.setup=null]
-     *        Per-frame callback invoked after inputs/outputs are bound
-     *        and before the draw. Use it to set program-specific uniforms
-     *        and any other per-frame state.
+     *        run = () => {_bind* -> _uniforms* -> setup() -> execute the program.}
      * @param {Object<string, function(WebGL2RenderingContext, WebGLUniformLocation): void>} [opts.uniforms={}]
-     *        Per-frame uniform setter map. Keys are GLSL uniform names; values
-     *        are functions `(gl, location) => void` called every frame after
-     *        `setup`, before the draw. The `location` argument is cached once
-     *        at link time and reused, so you never need to call
-     *        `gl.getUniformLocation` yourself. Use this instead of `setup`
-     *        when you want one uniform per entry rather than a single callback;
-     *        either mechanism works. If a name doesn't correspond to a uniform
-     *        in the linked program, `location` is `null` and the `gl.uniform*`
-     *        call inside the function is a silent no-op (matching WebGL
-     *        behavior).
+     *        {uWhatever : (gl,loc) => gl.uniform*(loc, value)}
      * @returns {ShaderProgram}
-     *
-     * @example
-     * // Update pass (fullscreen quad → N×1 state texture)
-     * const update = manager.linkProgram(updateVS, updateFS, {
-     *     in:  [state],
-     *     out: [state, neighbor],
-     *     mode: 'quad',
-     *     uInputNames: ['uState'],
-     *     setup: (p) => {
-     *         p.gl.uniform1i(p.uniformLocation('uCount'), particlesCount);
-     *     }
-     * });
-     *
-     * @example
-     * // Draw pass (N points to the canvas)
-     * const draw = manager.linkProgram(drawVS, drawFS, {
-     *     in:  [state],
-     *     out: [],
-     *     mode: 'points',
-     *     count: particlesCount,
-     *     uInputNames: ['uState'],
-     *     setup: (p) => {
-     *         p.gl.uniform1i(p.uniformLocation('uCount'), particlesCount);
-     *     }
-     * });
-     *
-     * @example
-     * // Canvas draw of N instanced lines
-     * const lines = manager.linkProgram(lineVS, lineFS, {
-     *     in:  [state, neighbor],
-     *     out: [],
-     *     mode: 'lines',
-     *     count: particlesCount,
-     *     uInputNames: ['uState', 'uNeighbor']
-     * });
      */
     linkProgram(vertexSource, fragmentSource, opts = {}) {
         const program = new ShaderProgram(this, vertexSource, fragmentSource, opts);
@@ -248,10 +165,10 @@ class ShaderTextureSimple {
         return array;
     }
 
-    write(array) {
+    write(array, x = 0, y = 0, width = this.width, height = this.height) {
         const gl = this.gl;
         gl.bindTexture(gl.TEXTURE_2D, this._texture);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.width, this.height, gl.RGBA, gl.FLOAT, array);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, gl.RGBA, gl.FLOAT, array);
     }
 
     _bindRead(unit) {
@@ -287,9 +204,9 @@ class ShaderTexturePingpong {
         return this.active.read(array);
     }
 
-    write(array) {
-        this.active.write(array);
-        this.passive.write(array);
+    write(array, x = 0, y = 0, width = this.width, height = this.height) {
+        this.active.write(array, x, y, width, height);
+        this.passive.write(array, x, y, width, height);
     }
 
     swap() {
