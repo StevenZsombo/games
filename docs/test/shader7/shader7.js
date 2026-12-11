@@ -1,51 +1,257 @@
-const PARTICLES_PER_COLOR = 1000
+const searchParams = Object.fromEntries(
+    location.search.slice(1).split(",").map(x => x.split("=")).map(x => [x[0], +x[1]])
+)
+const PARTICLES_PER_COLOR = searchParams.count || 500
 let W = 700
 let H = 700
-const MAX_DIST = 100
-const MIN_DIST = 0
+const extras = []
 
+const config =
+{
+    MAX_DIST: 80,
+    MIN_DIST: 0,
+    BRAKE: 0.9,
+    MAX_FORCE: 10,
+    SLIDER_EDGES: 100,
+    ACTIVE_PARTICLES_EACH_COLOR: PARTICLES_PER_COLOR,
+}
 
 const sm = new ShaderManager(W, H)
 const gl = sm.gl
-document.body.appendChild(sm.canvas)
+sm.clearColor = [0.15, 0.15, 0.15, 1.0]
 
 
-const colors = ["red", "green", "blue"]
+const colors =
+    ["red", "green", "blue", "purple", "orange", "pink", "white", "yellow", "cyan", "crimson"]
+        .slice(0, searchParams.colors || 3)
 const RGB = colors.map(x => MM.namedColorToRGB(x))
 
 const particles = colors.map(_ => new Float32Array(
-    Array(PARTICLES_PER_COLOR).flatMap(i => [
+    Array(PARTICLES_PER_COLOR).fill().flatMap(_ => [
         Math.random() * W, Math.random() * H,
-        Math.random() - 0.5,
-        Math.random() - 0.5,
+        ...[0, 0].map(_ => Math.random() - 0.5).map(x => x * 1000)
     ])
 ))
 
-const forces = colors.map(_ => colors.map(_ => 0))
+const attractions =
+    location.hash.length > 1 ?
+        JSON.parse(decodeURIComponent(location.hash.slice(1)))[0] :
+        colors.map(_ => colors.map(_ =>
+            0
+            // MM.randomInt(-SLIDER_EDGES / 2, SLIDER_EDGES / 2)
+        ))
+
+if (location.hash.length > 1)
+    Object.assign(config, JSON.parse(decodeURIComponent(location.hash.slice(1)))[1])
+const textures = colors.map(x => sm.createPingpong(x, PARTICLES_PER_COLOR))
+textures.forEach((x, i) => x.write(particles[i]))
+
+const movePrograms = colors.map((a, i) => {
+    colors.map((b, j) => {
+        return sm.linkProgram(
+            ShaderManager.Snippets.quad_VS_nothing(true),
+            `
+        ${ShaderManager.Snippets.precision(true)}
+        uniform sampler2D cat;
+        uniform sampler2D dog;
+        uniform float uDt;
+        uniform float coeff;
+
+        ${Object.keys(config).map(k => `uniform float uuu${k};`).join("\n")}
+
+        layout(location = 0) out vec4 catOut; //cat chases dog, oddly. whatever. kinda funny.
+        void main(){
+            int i = int(gl_FragCoord.x);
+            vec4 catData = ${ShaderManager.Snippets.tf("cat", "i")};
+            int cap = int(uuuACTIVE_PARTICLES_EACH_COLOR);
+            if (i >= cap) {
+                catOut = catData;
+                return;
+            }
+            vec2 force = vec2(0.0);
+            for (int j = 0; j < ${PARTICLES_PER_COLOR} && j < cap; j++){ //add forces
+                vec4 dogData = ${ShaderManager.Snippets.tf("dog", "j")};
+                vec2 diff = dogData.xy - catData.xy;
+                if (abs(diff.x) > uuuMAX_DIST || abs(diff.y) > uuuMAX_DIST) {continue;}
+                float dist = length(diff);
+                if (dist > uuuMAX_DIST || dist <= uuuMIN_DIST) {continue;}
+                force += diff * coeff / dist / dist;
+            }
+            catData.xy += catData.zw * uDt; //could add 1/2at^2 here
+
+            // if (catData.x < 0.0){catData.x = 0.0; catData.z = abs(catData.z);}
+            // if (catData.x > ${W}.0){catData.x = ${W}.0; catData.z = -abs(catData.z);}
+            // if (catData.y < 0.0){catData.x = 0.0; catData.w = abs(catData.w);}
+            // if (catData.y > ${H}.0){catData.x = ${H}.0; catData.w = -abs(catData.w);}
+            if (catData.x < 0.0 || catData.x > ${W}.0){catData.z *= -1.0;}
+            if (catData.y < 0.0 || catData.y > ${H}.0){catData.w *= -1.0;}
+
+            if (length(force) > uuuMAX_FORCE) {force /= length(force);force *= uuuMAX_FORCE; }
+            catData.zw += force;
+            catData.zw *= uuuBRAKE;
+            catOut = catData;
+        }
+`,
+            {
+                mode: "quad",
+                in: [textures[i], textures[j]],
+                out: [textures[i]],
+                names: ["cat", "dog"],
+                uniforms: {
+                    coeff: (gl, l) => gl.uniform1f(l, attractions[i][j]),
+                    ...Object.fromEntries(
+                        Object.keys(config).map(k => {
+                            return [`uuu${k}`, (gl, l) => gl.uniform1f(l, config[k])]
+                        })
+                    )
 
 
-const pp = sm.createPingpong("pp", W, H)
-
-const moveP = sm.linkProgram(
-    ``,
-    ``,
-    {
-        mode: "quad",
-        in: [pp],
-        out: [pp],
-
-    }
-)
+                }
+            }
+        )
 
 
+    })
+})
+
+
+const drawPrograms = colors.map((a, i) => {
+    sm.linkProgram(
+        `${ShaderManager.Snippets.precision(true)}
+        uniform sampler2D cat;
+
+        void main(){
+            vec4 data = ${ShaderManager.Snippets.tf("cat", "gl_VertexID")};
+            gl_Position = ${ShaderManager.Snippets.posWH("data.xy", W, H)};
+            gl_PointSize = 3.0;
+        }
+        
+        `,
+        `${ShaderManager.Snippets.precision(true)}
+        uniform vec4 color;
+        out vec4 ccc;
+        void main(){ccc = color;}
+        `,
+        {
+            in: [textures[i]],
+            names: ["cat"],
+            count: Math.min(config.ACTIVE_PARTICLES_EACH_COLOR, PARTICLES_PER_COLOR),
+            mode: "points",
+            uniforms: { color: (gl, l) => gl.uniform4f(l, ...RGB[i], 1) }
+        }
+    )
+})
 
 let lastTime = performance.now()
 let dt
+let frameData = []
+let framerate = () => frameData.reduce((s, t) => s + 1 / t, 0) / frameData.length
 const gameloop = () => {
     dt = (performance.now() - lastTime) / 1000
-    if (dt > 17) dt = 17
+    frameData.push(dt)
+    if (frameData.length > 10) frameData.shift()
+    if (dt > .017) dt = .017
     sm.run(dt)
     lastTime = performance.now()
+    extras.forEach(fn => fn(dt))
     requestAnimationFrame(gameloop)
 }
-gameloop()
+gameloop();
+
+
+
+
+
+
+
+
+(() => {
+    const pageDiv = document.createElement("div")
+    pageDiv.style.display = "flex"
+    document.body.appendChild(pageDiv)
+    const left = document.createElement("div")
+    const right = document.createElement("div")
+    pageDiv.appendChild(left)
+    left.appendChild(sm.canvas)
+    pageDiv.appendChild(right)
+    right.style.display = "flex"
+    right.style.flexDirection = "column"
+
+
+    const fl = document.createElement("label")
+    extras.push(() => fl.textContent = `Framerate: ${framerate() | 0}`)
+    right.appendChild(fl)
+
+
+    const htmlSliders = colors.flatMap((a, i) =>
+        colors.map((b, j) => {
+            const div = document.createElement("div")
+            const label = document.createElement("label")
+            const setText = () =>
+                label.textContent = `${a} > ${b} ${attractions[i][j]}`
+            setText()
+            const inp = document.createElement("input")
+            inp.type = "range"
+            inp.obj = { setText, ij: [i, j] }
+            inp.min = -config.SLIDER_EDGES
+            inp.max = config.SLIDER_EDGES
+            inp.value = attractions[i][j]
+            inp.oninput = () => {
+                attractions[i][j] = +inp.value
+                setText(
+                )
+            }
+
+            right.appendChild(label)
+            right.appendChild(inp)
+
+            return inp
+        })
+    )
+
+
+    const createButton = (txt, fn) => {
+        const btn = document.createElement("button")
+        btn.textContent = txt
+        right.appendChild(btn)
+        btn.onclick = fn
+    }
+    const refreshSliders = () => htmlSliders.forEach(x => {
+        x.obj.setText()
+        const [i, j] = x.obj.ij
+        x.value = attractions[i][j]
+    })
+    createButton("guide", () => {
+        alert(`The buttons are self-explanatory.
+You can edit the URL as follows:
+[stuff.].html?count=500,colors=10
+to change the maximum number of particles and colors.
+The maximum are ?count=16384,colors=10 on a dedicated GPU.
+(Could do more particles by allocating a larger texture, but what would even be the point?)
+`)
+    })
+    createButton("randomize", () => {
+        attractions.forEach((x, i) => attractions[i] = x.map(_ => MM.randomInt(-config.SLIDER_EDGES / 2, config.SLIDER_EDGES / 2)))
+        refreshSliders()
+    })
+    createButton("resetToZero", () => {
+        attractions.forEach((x, i) => attractions[i] = x.map(_ => 0))
+        refreshSliders()
+    })
+    createButton("editConfig", () => {
+        Object.assign(config, JSON.parse(
+            prompt("Edit JSON:",
+                JSON.stringify(config)
+            )))
+        htmlSliders.forEach(x => { x.min = -config.SLIDER_EDGES; x.max = config.SLIDER_EDGES; })
+    })
+    createButton("editMatrix", () => {
+        const a = JSON.parse(prompt("Edit matrix:", JSON.stringify(attractions)))
+        attractions.length = 0
+        attractions.push(...a)
+        refreshSliders()
+    })
+    createButton("save", () => {
+        location.hash = encodeURIComponent(JSON.stringify([attractions, config]))
+    })
+})();

@@ -1,3 +1,4 @@
+//#region ShaderManager
 class ShaderManager {
     constructor(width, height) {
         this.width = width;
@@ -136,8 +137,25 @@ class ShaderManager {
         for (const program of this.programs) program.run(dt);
         if (this.afterRun) this.afterRun(this);
     }
+    //#region Snippets
+    static Snippets = {
+        quad_VS_nothing: (highp = true) =>
+            `precision ${highp ? "highp" : "mediump"} float;
+        layout(location = 0) in vec2 pos;
+        void main(){ gl_Position = vec4(pos,0.0,1.0); }`,
+        precision: (highp = true) => `precision ${highp ? "highp" : "mediump"} float;`,
+        tf: (sampler2Dname, indexName) =>
+            `texelFetch(${sampler2Dname}, ivec2(${indexName},0),0)`,
+        tfW: (sampler2Dname, indexName, widthName) =>
+            `texelFetch(${sampler2Dname},ivec2(${indexName} % ${widthName}, ${indexName} / ${widthName}),0)`,
+        posWH: (vec2name, W, H) => //flips Y
+            `vec4((${vec2name}) / vec2(${W}.0, ${H}.0) * 2.0 - 1.0, 0.0, 1.0) * vec4(1.0, -1.0, 1.0, 1.0);`,
+    }
+    //#endregion
 }
+//#endregion
 
+//#region  ShaderTextureSimple
 class ShaderTextureSimple {
     /**@param {WebGL2RenderingContext} gl  */
     constructor(gl, width, height, name) {
@@ -220,7 +238,9 @@ class ShaderTextureSimple {
         gl.deleteFramebuffer(this._framebuffer);
     }
 }
+//#endregion
 
+//#region ShaderTexturePingpong
 class ShaderTexturePingpong {
     /**@param {WebGL2RenderingContext} gl  */
     constructor(gl, width, height, name) {
@@ -264,7 +284,9 @@ class ShaderTexturePingpong {
         this.passive.destroy();
     }
 }
+//#endregion
 
+//#region ShaderProgram
 class ShaderProgram {
     /**@param {ShaderManager} manager */
     constructor(manager, vertexSource, fragmentSource, opts = {}) {
@@ -419,19 +441,4 @@ class ShaderProgram {
         if (this._framebuffer) gl.deleteFramebuffer(this._framebuffer);
     }
 }
-
-class ShaderSnippets {
-    static quad_VS_nothing = (highp = true) =>
-        `precision ${highp ? "highp" : "mediump"} float;
-    layout(location = 0) in vec2 pos;
-    void main(){ gl_Position = vec4(pos,0.0,1.0); }`
-
-    static tf = (sampler2Dname, indexName) =>
-        `texelFetch(${sampler2Dname}, ivec2(${indexName},0),0)`
-
-    static tfW = (sampler2Dname, indexName, widthName) =>
-        `texelFetch(${sampler2Dname},ivec2(${indexName} % ${widthName}, ${indexName} / ${widthName}),0)`
-    static posWH = (vec2name, w, h) => //flips Y
-        `vec4((${vec2name}) / vec2(${w}.0, ${h}.0) * 2.0 - 1.0, 0.0, 1.0) * vec4(1.0, -1.0, 1.0, 1.0);`
-
-}
+//#endregion
