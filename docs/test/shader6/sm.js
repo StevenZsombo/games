@@ -480,5 +480,6 @@ class ShaderSnippets {
         `texelFetch(${sampler2Dname},ivec2(${indexName} % ${widthName}, ${indexName} / ${widthName}),0)`
     static posWH = (vec2name, w, h) => //flips Y
         `vec4((${vec2name}) / vec2(${w}.0, ${h}.0) * 2.0 - 1.0, 0.0, 1.0) * vec4(1.0, -1.0, 1.0, 1.0);`
-
+    static squareDist = (a, b) =>
+        `(${a}-${b})*(${a}-${b})`
 }
