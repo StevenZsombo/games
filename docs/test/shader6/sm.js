@@ -160,8 +160,7 @@ class ShaderTextureSimple {
             gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this._texture, 0
         );
 
-        this._readPbos = [];
-        this._pendingReadPbos = [];
+        this._pendingPromise = null;
     }
 
     read(array) {
@@ -178,52 +177,31 @@ class ShaderTextureSimple {
         gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, gl.RGBA, gl.FLOAT, array);
     }
 
-    _acquireReadPbo() {
+    readAsync() {
+        if (this._pendingPromise) return this._pendingPromise;
+
         const gl = this.gl;
-        const pbo = this._readPbos.pop() || gl.createBuffer();
         const byteSize = this.width * this.height * 16;
+        const pbo = gl.createBuffer();
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
         gl.bufferData(gl.PIXEL_PACK_BUFFER, byteSize, gl.STREAM_READ);
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-        return pbo;
-    }
-
-    _readPboToArray(pbo) {
-        const gl = this.gl;
-        const array = new Float32Array(this.width * this.height * 4);
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, array);
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-        return array;
-    }
-
-    readAsync() {
-        const gl = this.gl;
-        const pbo = this._acquireReadPbo();
         gl.bindFramebuffer(gl.FRAMEBUFFER, this._framebuffer);
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
         gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.FLOAT, 0);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
 
-        this._pendingReadPbos.push(pbo);
-        const previousPbo = this._pendingReadPbos.length > 1
-            ? this._pendingReadPbos.shift()
-            : pbo;
-
-        return new Promise(resolve => {
+        this._pendingPromise = new Promise(resolve => {
             queueMicrotask(() => {
-                if (previousPbo !== pbo) {
-                    const array = this._readPboToArray(previousPbo);
-                    this._readPbos.push(previousPbo);
-                    resolve(array);
-                } else {
-                    const array = this._readPboToArray(pbo);
-                    this._pendingReadPbos.shift();
-                    this._readPbos.push(pbo);
-                    resolve(array);
-                }
+                const array = new Float32Array(this.width * this.height * 4);
+                gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+                gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, array);
+                gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+                gl.deleteBuffer(pbo);
+                this._pendingPromise = null;
+                resolve(array);
             });
         });
+
+        return this._pendingPromise;
     }
     _bindRead(unit) {
         const gl = this.gl;
