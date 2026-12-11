@@ -536,7 +536,12 @@ class Game {
 
         })
         const myXvals = [...new Set(ptsAll.map(p => p.pre[0]))]
-        const selectedXvals = MM.choice(myXvals, MM.choice([4, 4, 4, 5, 5]))
+        // const selectedXvals = MM.choice(myXvals, MM.choice([4, 4, 4, 5, 5]))
+        const selectedXvals = MM.choice(myXvals,
+            location.search.includes("four") ? 4
+                : location.search.includes("five") ? 5
+                    : MM.choice([4, 4, 4, 5, 5])
+        )
         const selectedPoints = selectedXvals.map(x =>
             MM.choice(ptsAll.filter(p => p.pre[0] == x))
         ).sort((u, w) => u.pre[0] - w.pre[0])
