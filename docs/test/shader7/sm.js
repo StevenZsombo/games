@@ -80,6 +80,7 @@ class ShaderManager {
      *        (writes) gl_Position // (0 -> 1) mathY
      *        FS:
      *        (reads) gl_FragCoord // WH mathY
+     *        (reads) gl_PointCoord // ??? does it tho?
      *        (writes) gl_FragColor
      * 
      * @param {number} [opts.count]
@@ -236,6 +237,22 @@ class ShaderTextureSimple {
         const gl = this.gl;
         gl.deleteTexture(this._texture);
         gl.deleteFramebuffer(this._framebuffer);
+    }
+
+    static constructImage(image, gl) {
+        if (!image || !image.width || !image.height)
+            throw new Error("constructImage: failed, broken image.")
+        const texture = new ShaderTextureSimple(gl, image.width, image.height, 'image');
+        gl.bindTexture(gl.TEXTURE_2D, texture._texture);
+        try {
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+        } finally {
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        }
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        return texture;
     }
 }
 //#endregion
@@ -412,8 +429,9 @@ class ShaderProgram {
             gl.drawArraysInstanced(gl.LINES, 0, 2, this.count);
         }
     }
-
+    isRunning = true
     run(dt) {
+        if (!this.isRunning) return
         const gl = this.gl;
         gl.useProgram(this.program);
         this.dt = dt;
