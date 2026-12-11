@@ -1,5 +1,6 @@
-const ROW_SIZE = +prompt("ROWSIZE", 1500) // 15000 //for dedicated GPU
+const ROW_SIZE = +prompt("ROWSIZE", 500) // 15000 //for dedicated GPU
 const COL_SIZE = ROW_SIZE
+const cfg = [0, 0, 1, 1]
 let particlesCount = ROW_SIZE * COL_SIZE
 let W = 600
 let H = 600
@@ -42,7 +43,8 @@ sm.canvas.addEventListener("mousemove", (ev) => {
 const moveP = sm.linkProgram(
     `precision highp float;
     layout(location = 0) in vec2 pos;
-    void main(){ gl_Position = vec4(pos,0.0,1.0); }`,
+    uniform vec4 config;
+    void main(){ gl_Position = vec4( (pos-config.xy)*config.zw ,0.0,1.0); }`,
     `precision highp float;
     uniform sampler2D uState;
     uniform float uDt;
@@ -75,10 +77,12 @@ const moveP = sm.linkProgram(
         mode: "quad",
         uniforms: {
             uMouse: (gl, loc) => { gl.uniform2f(loc, mX, mY) },
-            uCount: (gl, loc) => { gl.uniform1i(loc, particlesCount) }
+            uCount: (gl, loc) => { gl.uniform1i(loc, particlesCount) },
+            config: (gl, loc) => gl.uniform4f(loc, ...cfg)
         },
     }
 )
+
 
 
 const drawP = sm.linkProgram(
@@ -185,7 +189,6 @@ void main(){ outColor = vec4(1.0, 0.0, 0.0, 1.0); } `,
     }
 )
 */
-
 
 
 
