@@ -127,6 +127,17 @@ class ShaderManager {
      *        Per-frame callback invoked after inputs/outputs are bound
      *        and before the draw. Use it to set program-specific uniforms
      *        and any other per-frame state.
+     * @param {Object<string, function(WebGL2RenderingContext, WebGLUniformLocation): void>} [opts.uniforms={}]
+     *        Per-frame uniform setter map. Keys are GLSL uniform names; values
+     *        are functions `(gl, location) => void` called every frame after
+     *        `setup`, before the draw. The `location` argument is cached once
+     *        at link time and reused, so you never need to call
+     *        `gl.getUniformLocation` yourself. Use this instead of `setup`
+     *        when you want one uniform per entry rather than a single callback;
+     *        either mechanism works. If a name doesn't correspond to a uniform
+     *        in the linked program, `location` is `null` and the `gl.uniform*`
+     *        call inside the function is a silent no-op (matching WebGL
+     *        behavior).
      * @returns {ShaderProgram}
      *
      * @example
@@ -316,6 +327,7 @@ class ShaderProgram {
         this.names = opts.names || [];
         this.setup = opts.setup || null;
 
+
         this.dt = 0;
         this.program = null;
         this._framebuffer = null;
@@ -324,6 +336,13 @@ class ShaderProgram {
         this._fragmentSource = fragmentSource;
 
         this.linkProgram();
+
+        this.uniforms = opts.uniforms ?? {};
+        this._uniformsLocations = {};
+        this._uniformCache = {};
+        for (const name of Object.keys(this.uniforms)) {
+            this.createUniform(name, this.uniforms[name]);
+        }
     }
 
     _compileShader(type, source) {
@@ -344,7 +363,6 @@ class ShaderProgram {
     linkProgram() {
         const gl = this.gl;
         if (this.program) gl.deleteProgram(this.program);
-        this._uniformCache = {};
 
         const vertexShader = this._compileShader(gl.VERTEX_SHADER, this._vertexSource);
         const fragmentShader = this._compileShader(gl.FRAGMENT_SHADER, this._fragmentSource);
@@ -361,7 +379,11 @@ class ShaderProgram {
             this._framebuffer = gl.createFramebuffer();
         }
     }
-
+    createUniform(name, func) {
+        this.uniforms[name] = func;
+        this._uniformsLocations[name] = this.gl.getUniformLocation(this.program, name);
+        return this;
+    }
     uniformLocation(name) {
         if (name in this._uniformCache) return this._uniformCache[name];
         const location = this.gl.getUniformLocation(this.program, name);
@@ -426,6 +448,10 @@ class ShaderProgram {
 
         this._bindInputs();
         this._bindOutputs();
+
+        for (const name of Object.keys(this.uniforms)) {
+            this.uniforms[name](gl, this._uniformsLocations[name]);
+        }
         if (this.setup) this.setup(this);
         this._draw();
 
@@ -439,4 +465,20 @@ class ShaderProgram {
         if (this.program) gl.deleteProgram(this.program);
         if (this._framebuffer) gl.deleteFramebuffer(this._framebuffer);
     }
+}
+
+class ShaderSnippets {
+    static quad_VS_nothing = (highp = true) =>
+        `precision ${highp ? "highp" : "mediump"} float;
+    layout(location = 0) in vec2 pos;
+    void main(){ gl_Position = vec4(pos,0.0,1.0); }`
+
+    static tf = (sampler2Dname, indexName) =>
+        `texelFetch(${sampler2Dname}, ivec2(${indexName},0),0)`
+
+    static tfW = (sampler2Dname, indexName, widthName) =>
+        `texelFetch(${sampler2Dname},ivec2(${indexName} % ${widthName}, ${indexName} / ${widthName}),0)`
+    static posWH = (vec2name, w, h) => //flips Y
+        `vec4((${vec2name}) / vec2(${w}.0, ${h}.0) * 2.0 - 1.0, 0.0, 1.0) * vec4(1.0, -1.0, 1.0, 1.0);`
+
 }

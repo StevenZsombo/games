@@ -29,10 +29,8 @@ sm.canvas.addEventListener("mousemove", (ev) => {
 
 const moveP = sm.linkProgram(
     `precision highp float;
-    layout(location = 0) in vec2 aPosition;
-    void main(){
-    gl_Position = vec4(aPosition,0.0,1.0);
-    }`,
+    layout(location = 0) in vec2 pos;
+    void main(){ gl_Position = vec4(pos,0.0,1.0); }`,
     `precision highp float;
     uniform sampler2D uState;
     uniform float uDt;
@@ -40,9 +38,10 @@ const moveP = sm.linkProgram(
     uniform vec2 uMouse;
     layout(location = 0) out vec4 outState;
     layout(location = 1) out vec4 outWriteOnly;
+    vec4 tf(int k){ return texelFetch(uState, ivec2(k,0),0); }
     void main(){
     int i = int(gl_FragCoord.x);
-    vec4 s = texelFetch(uState, ivec2(i,0),0);
+    vec4 s = tf(i);
     if (i < uCount){
     vec4 pos = vec4(s.x + s.z*uDt,s.y+s.w*uDt,s.z,s.w);
     float dist = distance(uMouse,pos.xy);
@@ -62,11 +61,10 @@ const moveP = sm.linkProgram(
         out: [pp],
         names: ["uState"],
         mode: "quad",
-        setup: (p) => {
-            p.gl.uniform2f(p.uniformLocation("uMouse"), mX, mY)
-            p.gl.uniform1i(p.uniformLocation("uCount"), particlesCount)
+        uniforms: {
+            uMouse: (gl, loc) => { gl.uniform2f(loc, mX, mY) },
+            uCount: (gl, loc) => { gl.uniform1i(loc, particlesCount) }
         },
-
     }
 )
 
@@ -77,7 +75,8 @@ const drawP = sm.linkProgram(
     uniform int uCount;
     void main(){
     vec4 s = texelFetch(uState,ivec2(gl_VertexID,0),0);
-    vec4 pos = vec4(s.x/${W.toFixed(1)}*2.0-1.0,1.0-2.0/${H.toFixed(1)}*s.y,0.0,1.0);
+    vec4 pos = ${ShaderSnippets.posWH("s.xy", W, H)}
+    // vec4 pos = vec4(s.x/${W.toFixed(1)}*2.0-1.0,1.0-2.0/${H.toFixed(1)}*s.y,0.0,1.0);
     gl_PointSize = 3.0;
     if (gl_VertexID >= uCount){pos.x = -100.0;}
     gl_Position = pos;
@@ -92,74 +91,10 @@ const drawP = sm.linkProgram(
         //no out- it's canvas!,
         names: ["uState"],
         mode: "points",
-        setup: (p) => {
-            p.gl.uniform1i(p.uniformLocation("uCount"), particlesCount)
-        }
+        uniforms: { uCount: (gl, loc) => gl.uniform1i(loc, particlesCount) }
     }
 )
 
-
-/*
-const lineP = sm.linkProgram(
-    `precision highp float;
-    uniform sampler2D uState;
-    uniform int uCount;
-    void main() {
-        int i     = gl_InstanceID / 2;
-        int which = gl_InstanceID % 2;   // 0 = nearest, 1 = second
-
-        vec4 s = texelFetch(uState, ivec2(i, 0), 0);
-
-        float d1 = 1e9, d2 = 1e9;
-        vec2  p1 = s.xy, p2 = s.xy;
-
-        for (int k = 0; k < uCount; k++) {
-            if (k == i) continue;
-            vec2 t = texelFetch(uState, ivec2(k, 0), 0).xy;
-            float d = distance(s.xy, t);
-            if (d < d1) {
-                d2 = d1;  p2 = p1;    // demote old nearest to second
-                d1 = d;   p1 = t;
-            } else if (d < d2) {
-                d2 = d;   p2 = t;
-            }
-        }
-
-        vec2 endpointA = s.xy;
-        vec2 endpointB = (which == 0) ? p1 : p2;
-        float endpointDist = (which == 0) ? d1 : d2;
-        vec2 pixel = (gl_VertexID == 0) ? endpointA : endpointB;
-        if (endpointDist > ${CONNECT_DISTANCE.toFixed(1)}) {
-            pixel = vec2(-100.0, -100.0);
-        }
-
-        pixel /= vec2(${W.toFixed(1)}, ${H.toFixed(1)});
-        pixel *= 2.0;
-        pixel -= 1.0;
-        pixel.y *= -1.0;
-        gl_Position = vec4(pixel, 0.0, 1.0);
-    }
-        
-
-    `,
-    `
-    precision highp float;
-    out vec4 outColor;
-    void main(){outColor = vec4(1.0,0.0,0.0,1.0);}`,
-    {
-        in: [pp],
-        //no out,
-        names: ["uState"],
-        mode: "lines",
-        setup: (p) => {
-            lineP.count = particlesCount * 2
-            p.gl.uniform1i(p.uniformLocation("uCount"), particlesCount)
-        }
-    }
-)
-lineP.destroy()
-sm.programs.splice(-1, 1)
-*/
 
 const lp2 = sm.linkProgram(
     `precision highp float;
@@ -233,10 +168,8 @@ void main(){ outColor = vec4(1.0, 0.0, 0.0, 1.0); } `,
         //no out,
         names: ["uState"],
         mode: "lines",
-        setup: (p) => {
-            lp2.count = PARTICLES_CAP * 4
-            p.gl.uniform1i(p.uniformLocation("uCount"), particlesCount)
-        }
+        count: PARTICLES_CAP * 4,
+        uniforms: { uCount: (gl, loc) => gl.uniform1i(loc, particlesCount) }
     }
 )
 
