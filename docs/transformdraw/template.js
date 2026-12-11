@@ -507,7 +507,9 @@ class Game {
             () => { s = MM.choice([...MM.range(minX + 1, maxX)].filter(x => x != 0)) },
             () => { t = MM.choice([...MM.range(minY + 1, maxY)].filter(x => x != 0)) },
             () => {
-                const r = MM.choice([0, 1, 2])
+                const r = MM.choice(
+                    numberOfTransformations == 1 ? [0, 1] : [0, 1, 2]
+                )
                 if (r == 0) { ra[0] *= -1 }
                 if (r == 1) { rb[0] *= -1 }
                 if (r == 2) { ra[0] *= -1; rb[0] *= -1; }
