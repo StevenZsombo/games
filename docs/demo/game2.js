@@ -394,29 +394,29 @@ class Game extends GameCore {
             let cellHeight = gridHeights ? gridHeights[j][i] : 1
             let cellBase = gridBases ? gridBases[j][i] : 0
             let img = gridImages?.[j]?.[i]
+            const rectToDrawXYWH = [
+                stripe * k,
+                horizon - h * (cellHeight - 0.5),
+                stripe,
+                h * (cellHeight - cellBase)
+            ]
             if (img) {
                 if (Array.isArray(img)) img = img[+r.isHorizontal]
-                const sourceX = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
+                const sourceXgrid = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
+                let sourceX = (r.flipped ? 1 - sourceXgrid : sourceXgrid) * img.width
+                if (sourceX + stripe > img.width) sourceX = img.width - stripe //can't exceed the texture
                 ctx.drawImage(
                     img,
-                    (r.flipped ? 1 - sourceX : sourceX) * img.width,
+                    sourceX,
                     0,
                     img.width / rayCount,
                     img.height,
-                    stripe * k,
-                    horizon - h * (cellHeight - 0.5),
-                    stripe,
-                    h * (cellHeight - cellBase)
-
+                    ...rectToDrawXYWH
                 )
+
             } else {
                 ctx.fillStyle = (gridColors ? gridColors[j][i] : colorDefaults)[+r.isHorizontal]
-                ctx.fillRect(
-                    stripe * k,
-                    horizon - h * (cellHeight - 0.5),
-                    stripe,
-                    h * (cellHeight - cellBase)
-                )
+                ctx.fillRect(...rectToDrawXYWH)
             }
             r.x = stripe * k
             r.k = k
