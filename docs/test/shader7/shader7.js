@@ -15,8 +15,23 @@ const config =
     SLIDER_EDGES: 100,
     ACTIVE_PARTICLES_EACH_COLOR: PARTICLES_PER_COLOR,
     MOUSE_RADIUS: 50,
+    FORMULA: 2,
+    BOUNDARY: 2,
 }
-
+const configFormulaOptions = {
+    2: "F=1/r [inverse to distance]",
+    1: "F=1 [move towards]",
+    3: "F=1/(r^2) [gravity]",
+    4: "F=1/(r^3)",
+    5: "F=1/sqrt(r)",
+    6: "F=1/(r*sqrt(r))",
+}
+const configBoundaryOptions = {
+    1: "stop",
+    2: "bounce back",
+    3: "wrap around",
+    4: "allowed to leave"
+}
 
 
 const sm = new ShaderManager(W, H)
@@ -28,7 +43,7 @@ const mouser = {
     setXY(x, y) { this.x = x; this.y = y },
     getXY() { return [this.x, this.y] }
 }
-sm.canvas.addEventListener("pointerdown", ev => { mouser.held = true; mouser.setXY(ev.offsetX, ev.offsetY) })
+sm.canvas.addEventListener("pointerdown", ev => { mouser.held = true; mouser.setXY(ev.offsetX, ev.offsetY); ev.preventDefault() })
 sm.canvas.addEventListener("pointerup", _ => { mouser.held = false })
 sm.canvas.addEventListener("pointermove", ev => { mouser.setXY(ev.offsetX, ev.offsetY) })
 sm.canvas.addEventListener("pointercancel", _ => { mouser.held = false })
@@ -103,7 +118,15 @@ const movePrograms = colors.map((a, i) => {
                 if (abs(diff.x) > uuuMAX_DIST || abs(diff.y) > uuuMAX_DIST) {continue;}
                 float dist = length(diff);
                 if (dist > uuuMAX_DIST || dist <= uuuMIN_DIST) {continue;}
-                force += diff * coeff / dist / dist ;
+                // force += diff * coeff / dist / dist ;
+                force +=
+                    uuuFORMULA == 1.0 ? coeff * diff / dist :
+                    uuuFORMULA == 2.0 ? coeff * diff / dist / dist :
+                    uuuFORMULA == 3.0 ? coeff * diff / dist / dist / dist :
+                    uuuFORMULA == 4.0 ? coeff * diff / dist / dist / dist / dist:
+                    uuuFORMULA == 5.0 ? coeff * diff / dist / sqrt(dist) :
+                    uuuFORMULA == 6.0 ? coeff * diff / dist / dist / sqrt(dist):
+                                        vec2(1.0,1.0); //whatever
             }
             if (length(force) > uuuMAX_FORCE) {force /= length(force);force *= uuuMAX_FORCE; }
 
@@ -111,12 +134,22 @@ const movePrograms = colors.map((a, i) => {
             catData.zw *= uuuBRAKE;
             catData.xy += catData.zw * uDt; //could add 1/2at^2 here
 
-            // if (catData.x < 0.0){catData.x = 0.0; catData.z = abs(catData.z);}
-            // if (catData.x > ${W}.0){catData.x = ${W}.0; catData.z = -abs(catData.z);}
-            // if (catData.y < 0.0){catData.x = 0.0; catData.w = abs(catData.w);}
-            // if (catData.y > ${H}.0){catData.x = ${H}.0; catData.w = -abs(catData.w);}
-            if (catData.x < 0.0 || catData.x > ${W}.0){catData.z *= -1.0;}
-            if (catData.y < 0.0 || catData.y > ${H}.0){catData.w *= -1.0;}
+            if (uuuBOUNDARY == 1.0) { //stop
+                if (catData.x <= 0.0 || catData.x >= ${W}.0) catData.z = 0.0;
+                if (catData.y <= 0.0 || catData.y >= ${H}.0) catData.w = 0.0;
+                catData.x = clamp(catData.x, 0.0, ${W}.0);
+                catData.y = clamp(catData.y, 0.0, ${H}.0);
+            } else if (uuuBOUNDARY == 2.0) { //bounce
+                if (catData.x < 0.0)    { catData.x = 0.0;    catData.z =  abs(catData.z); }
+                if (catData.x > ${W}.0) { catData.x = ${W}.0; catData.z = -abs(catData.z); }
+                if (catData.y < 0.0)    { catData.y = 0.0;    catData.w =  abs(catData.w); }
+                if (catData.y > ${H}.0) { catData.y = ${H}.0; catData.w = -abs(catData.w); }
+            } else if (uuuBOUNDARY == 3.0) { //wrap
+                catData.x = mod(catData.x, ${W}.0);
+                catData.y = mod(catData.y, ${H}.0);
+            } else { //leave
+                //nothing.
+            }
 
             catOut = catData;
         }
@@ -235,7 +268,56 @@ gameloop();
             x.value = config[x.obj.k]
         })
     }
+    const configSliders = Object.keys(config)
+        .filter(k => !(["FORMULA", "BOUNDARY"].includes(k)))
+        .flatMap((k, i) => {
+            const label = document.createElement("label")
+            const setText = () =>
+                label.textContent = `${k} = ${config[k]}`
+            setText()
+            const inp = document.createElement("input")
+            inp.type = "range"
+            inp.obj = { setText, k }
+            inp.min = 0
+            inp.max =
+                k.includes("PART") ? PARTICLES_PER_COLOR :
+                    k.includes("SLIDE") ? 500 :
+                        k.includes("BRAKE") ? 1 : 200
+            if (k.includes("BRAKE")) inp.step = 0.01
+            inp.oninput = () => {
+                config[k] = +inp.value
+                refreshSliders()
+            }
 
+            right.appendChild(label)
+            right.appendChild(inp)
+
+            return inp
+        })
+    {
+        const selector = document.createElement("select")
+        Object.entries(configFormulaOptions).forEach(([k, v]) => {
+            const opt = document.createElement("option")
+            opt.label = v
+            opt.value = k
+            selector.appendChild(opt)
+        })
+        selector.oninput = () => config.FORMULA = selector.value
+        selector.value = 2
+        right.appendChild(selector)
+    }
+    {
+        const selector = document.createElement("select")
+        Object.entries(configBoundaryOptions).forEach(([k, v]) => {
+            const opt = document.createElement("option")
+            opt.label = "boundary: " + v
+            opt.value = k
+            selector.appendChild(opt)
+        })
+        selector.oninput = () => config.BOUNDARY = selector.value
+        selector.value = 2
+        right.appendChild(selector)
+    }
     createButton("guide", () => {
         alert(`The buttons are self-explanatory.
 You can edit the URL as follows:
@@ -285,30 +367,7 @@ and canvas dimensions.
 
 
 
-    const configSliders = Object.keys(config).flatMap((k, i) => {
-        const label = document.createElement("label")
-        const setText = () =>
-            label.textContent = `${k} = ${config[k]}`
-        setText()
-        const inp = document.createElement("input")
-        inp.type = "range"
-        inp.obj = { setText, k }
-        inp.min = 0
-        inp.max =
-            k.includes("PART") ? PARTICLES_PER_COLOR :
-                k.includes("SLIDE") ? 500 :
-                    k.includes("BRAKE") ? 1 : 200
-        if (k.includes("BRAKE")) inp.step = 0.01
-        inp.oninput = () => {
-            config[k] = +inp.value
-            refreshSliders()
-        }
 
-        right.appendChild(label)
-        right.appendChild(inp)
-
-        return inp
-    })
     const htmlSliders = colors.flatMap((a, i) =>
         colors.map((b, j) => {
             const div = document.createElement("div")

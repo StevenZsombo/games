@@ -82,7 +82,17 @@ class ShaderManager {
      *        (reads) gl_FragCoord // WH mathY
      *        (reads) gl_PointCoord // ??? does it tho?
      *        (writes) gl_FragColor
-     * 
+     * mode = 'many':
+     *        VS:
+     *        Runs 4*count times (4 corners × count instances).
+     *        (reads) layout(location = 0) in vec2 pos // (-1..-1)..(1,1), the quad corner
+     *        (reads) gl_VertexID // 0..3, which corner
+     *        (reads) gl_InstanceID // 0..count-1, which copy
+     *        (writes) gl_Position
+     *        FS:
+     *        (reads) gl_FragCoord // WH mathY
+     *        (reads) gl_PointCoord // NO — not a point sprite
+     *        (writes) whatever
      * @param {number} [opts.count]
      *        Primitive count for 'points' and 'lines' modes. Defaults to
      *        `in[0].width * in[0].height`. Ignored for 'quad'.
@@ -427,6 +437,11 @@ class ShaderProgram {
             gl.drawArrays(gl.POINTS, 0, this.count);
         } else if (this.mode === 'lines') {
             gl.drawArraysInstanced(gl.LINES, 0, 2, this.count);
+        } else if (this.mode === 'many') {
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.manager._quadVertexBuffer);
+            gl.enableVertexAttribArray(0);
+            gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
         }
     }
     isRunning = true
@@ -459,4 +474,66 @@ class ShaderProgram {
         if (this._framebuffer) gl.deleteFramebuffer(this._framebuffer);
     }
 }
+//#endregion
+
+
+
+//#region demos
+(async () => {
+    return "nada"
+    // --- setup ---
+    const img = new Image();
+    img.src = 'myimage.png';
+    await img.decode();
+    const imgTex = ShaderTextureSimple.constructImage(img, sm.gl);
+
+    const N = 100;
+    const transforms = new Float32Array(N * 4);
+    for (let i = 0; i < N; i++) {
+        transforms[i * 4 + 0] = Math.random() * 600;   // x
+        transforms[i * 4 + 1] = Math.random() * 600;   // y
+        transforms[i * 4 + 2] = 32 + Math.random() * 32;  // w
+        transforms[i * 4 + 3] = 32 + Math.random() * 32;  // h
+    }
+    const transformTex = sm.createTexture('transforms', N, 1);
+    transformTex.write(transforms);
+
+    // --- the instanced blit program ---
+    sm.linkProgram(
+        `precision highp float;
+     layout(location = 0) in vec2 pos;
+     uniform sampler2D uTransforms;
+     uniform vec2 uCanvasSize;
+     out vec2 vUV;
+     void main() {
+         vec4 t = texelFetch(uTransforms, ivec2(gl_InstanceID, 0), 0);   // (x,y,w,h)
+         vUV = pos * 0.5 + 0.5;
+         vec2 pixel = t.xy + vUV * t.zw;
+         vec2 clip = pixel / uCanvasSize * 2.0 - 1.0;
+         clip.y *= -1.0;
+         gl_Position = vec4(clip, 0.0, 1.0);
+     }`,
+        `precision highp float;
+     uniform sampler2D uImage;
+     in vec2 vUV;
+     out vec4 color;
+     void main() {
+         color = texture(uImage, vUV);
+     }`,
+        {
+            in: [imgTex, transformTex],
+            names: ['uImage', 'uTransforms'],
+            mode: 'many',
+            count: N,
+            uniforms: {
+                uCanvasSize: (gl, loc) => gl.uniform2f(loc, sm.width, sm.height),
+            }
+        }
+    );
+
+
+
+
+})()
+
 //#endregion
