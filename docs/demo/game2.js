@@ -6,7 +6,7 @@ var univ = {
     dtUpperLimit: 1000 / 15,//1000 / 30,
     denybuttons: false,
     showFramerate: true,
-    imageSmoothingEnabled: true,
+    imageSmoothingEnabled: false,
     imageSmoothingQuality: "high", // options: "low", "medium", "high"
     canvasStyleImageRendering: "auto",
     //BROKEN
@@ -430,15 +430,15 @@ class Game extends GameCore {
 
     //#region _raycast
     static _raycast(grid, x, y, angle, limit = 200) {
-        const TWOSEVENTY = 3 * NINETYDEG
         const EPSILON = 1e-10
         angle = angle - Math.floor(angle / TWOPI) * TWOPI
+        if (angle > PI) angle -= TWOPI
         const tan = Math.tan(angle)
         let hClosestVector, vClosestVector, hClosestPos, vClosestPos, hStep, vStep, hHitPos, vHitPos, hHitVector, vHitVector, hHit, vHit, hDist, vDist, hFlipped, vFlipped
         const hIndicesList = []
         const vIndicesList = []
         //horizontal
-        hFlipped = angle < PI
+        hFlipped = angle > 0
         const hdy = hFlipped ? (1 - (y % 1)) : -(y % 1)
         const hdx = hdy / tan
         hClosestVector = [hdx, hdy] //distance to closest hit
@@ -456,7 +456,7 @@ class Game extends GameCore {
         hHitVector = [hHitPos[0] - x, hHitPos[1] - y] //vector towards the ray's hit
         hDist = Math.hypot(...hHitVector)
         //vertical
-        vFlipped = NINETYDEG < angle && angle < TWOSEVENTY
+        vFlipped = Math.abs(angle) > NINETYDEG
         const vdx = vFlipped ? -(x % 1) : (1 - (x % 1))
         const vdy = vdx * tan
         vClosestVector = [vdx, vdy]
