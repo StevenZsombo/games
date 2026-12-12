@@ -24,7 +24,7 @@ class ShaderManager {
     }
 
     createTexture(type, width, height = 1) {
-        return new ShaderTextureSimple(this.gl, type, width, height)
+        return new ShaderTexture(this.gl, type, width, height)
     }
 
     linkProgram(vertexSource, fragmentSource, opts = {}) {
@@ -57,266 +57,245 @@ class ShaderManager {
 }
 
 
-
-
-
 class ShaderTexture {
     constructor(gl, type, width, height) {
-        this.gl = gl;
-        this.type = type;   // "float" | "int" | "uint"
-        this.width = width;
-        this.height = height;
+        this.gl = gl
+        this.type = type   // "float" | "int" | "uint"
+        this.width = width
+        this.height = height
+        const [internalFormat, format, dataType, ArrayConstructor] =
+            {
+                float: [gl.RGBA32F, gl.RGBA, gl.FLOAT, Float32Array],
+                int: [gl.RGBA32I, gl.RGBA_INTEGER, gl.INT, Int32Array],
+                uint: [gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, Uint32Array]
+            }[type]
+        this.internalFormat = internalFormat; this.format = format; this.dataType = dataType; this.ArrayConstructor = ArrayConstructor;
 
-        const isFloat = type === "float";
-        const isInt = type === "int";
+        this._texture = gl.createTexture()
+        gl.bindTexture(gl.TEXTURE_2D, this._texture)
+        gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, width, height, 0, format, dataType, null)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
 
-        const internalFormat = isFloat ? gl.RGBA32F : isInt ? gl.RGBA32I : gl.RGBA32UI;
-        const format = isFloat ? gl.RGBA : gl.RGBA_INTEGER;
-        const dataType = isFloat ? gl.FLOAT : isInt ? gl.INT : gl.UNSIGNED_INT;
+        this._framebuffer = gl.createFramebuffer()
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this._framebuffer)
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this._texture, 0)
 
-        this._texture = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, this._texture);
-        gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, width, height, 0, format, dataType, null);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
-        this._framebuffer = gl.createFramebuffer();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this._framebuffer);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this._texture, 0);
-
-        this._pendingPromise = null;
+        this._pendingPromise = null
     }
-
-    _formatInfo() {
-        const gl = this.gl;
-        const isFloat = this.type === "float";
-        const isInt = this.type === "int";
-        return {
-            format: isFloat ? gl.RGBA : gl.RGBA_INTEGER,
-            type: isFloat ? gl.FLOAT : isInt ? gl.INT : gl.UNSIGNED_INT,
-            Ctor: isFloat ? Float32Array : isInt ? Int32Array : Uint32Array,
-        };
-    }
-
     read(array) {
-        const gl = this.gl;
-        const { format, type, Ctor } = this._formatInfo();
-        if (!array) array = new Ctor(this.width * this.height * 4);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this._framebuffer);
-        gl.readPixels(0, 0, this.width, this.height, format, type, array);
-        return array;
+        const gl = this.gl
+        if (!array) array = new this.ArrayConstructor(this.width * this.height * 4)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this._framebuffer)
+        gl.readPixels(0, 0, this.width, this.height, this.format, this.dataType, array)
+        return array
     }
 
     write(array, x = 0, y = 0, width = this.width, height = this.height) {
-        const gl = this.gl;
-        const { format, type } = this._formatInfo();
-        gl.bindTexture(gl.TEXTURE_2D, this._texture);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, format, type, array);
+        const gl = this.gl
+        gl.bindTexture(gl.TEXTURE_2D, this._texture)
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, this.format, this.dataType, array)
     }
 
     readAsync() {
-        if (this._pendingPromise) return this._pendingPromise;
-
-        const gl = this.gl;
-        const { format, type, Ctor } = this._formatInfo();
-        const byteSize = this.width * this.height * 16;
-
-        const pbo = gl.createBuffer();
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-        gl.bufferData(gl.PIXEL_PACK_BUFFER, byteSize, gl.STREAM_READ);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this._framebuffer);
-        gl.readPixels(0, 0, this.width, this.height, format, type, 0);
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        if (this._pendingPromise) return this._pendingPromise
+        const gl = this.gl
+        const byteSize = this.width * this.height * this.ArrayConstructor.BYTES_PER_ELEMENT * 4
+        const pbo = gl.createBuffer()
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo)
+        gl.bufferData(gl.PIXEL_PACK_BUFFER, byteSize, gl.STREAM_READ)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this._framebuffer)
+        gl.readPixels(0, 0, this.width, this.height, this.format, this.dataType, 0)
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
 
         this._pendingPromise = new Promise(resolve => {
             queueMicrotask(() => {
-                const array = new Ctor(this.width * this.height * 4);
-                gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-                gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, array);
-                gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-                gl.deleteBuffer(pbo);
-                this._pendingPromise = null;
-                resolve(array);
-            });
-        });
+                const array = new this.ArrayConstructor(this.width * this.height * 4)
+                gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo)
+                gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, array)
+                gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+                gl.deleteBuffer(pbo)
+                this._pendingPromise = null
+                resolve(array)
+            })
+        })
 
-        return this._pendingPromise;
+        return this._pendingPromise
     }
 
-    _bindRead(unit) {
-        const gl = this.gl;
-        gl.activeTexture(gl.TEXTURE0 + unit);
-        gl.bindTexture(gl.TEXTURE_2D, this._texture);
-        return unit;
+    _bindTexture(unit) {
+        const gl = this.gl
+        gl.activeTexture(gl.TEXTURE0 + unit)
+        gl.bindTexture(gl.TEXTURE_2D, this._texture)
+        return unit
     }
 
     destroy() {
-        const gl = this.gl;
-        gl.deleteTexture(this._texture);
-        gl.deleteFramebuffer(this._framebuffer);
+        const gl = this.gl
+        gl.deleteTexture(this._texture)
+        gl.deleteFramebuffer(this._framebuffer)
     }
 
     static constructImage(image, gl) {
         if (!image || !image.width || !image.height)
-            throw new Error("constructImage: failed, broken image.");
+            throw new Error("constructImage: failed, broken image.")
 
-        const tex = new ShaderTextureSimple(gl, "float", image.width, image.height);
+        const tex = new ShaderTexture(gl, "float", image.width, image.height)
 
-        gl.bindTexture(gl.TEXTURE_2D, tex._texture);
+        gl.bindTexture(gl.TEXTURE_2D, tex._texture)
         try {
-            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image)
         } finally {
-            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
         }
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
 
-        tex.type = "image";
-        return tex;
+        tex.format = gl.RGBA
+        tex.dataType = gl.UNSIGNED_BYTE
+        tex.ArrayConstructor = Uint8Array
+        tex.type = "image"
+        return tex
     }
 }
 
 
 class ShaderProgram {
     constructor(manager, vertexSource, fragmentSource, opts = {}) {
-        this.manager = manager;
-        this.gl = manager.gl;
+        this.manager = manager
+        this.gl = manager.gl
+        this.program = null //for now
 
-        this.mode = opts.mode || 'quad';
-        this.count = opts.count || 0;
-        this.names = opts.names || [];
-        this.uniforms = opts.uniforms || {};
-        this.setup = opts.setup || null;
-        this.cleanup = opts.cleanup || null;
+        this.mode = opts.mode || 'quad'
+        this.count = opts.count || 0
+        this.names = opts.names || []
+        this.uniforms = opts.uniforms || {}
+        this.setup = opts.setup || null
+        this.cleanup = opts.cleanup || null
 
-        this._uniformCache = {};
-        this._framebuffer = null;
+        this._uniformCache = {}
+        this._framebuffer = null
 
-        this._vertexSource = vertexSource;
-        this._fragmentSource = fragmentSource;
+        this._vertexSource = vertexSource
+        this._fragmentSource = fragmentSource
 
-        this.linkProgram();
+        this.linkProgram()
     }
 
     _compileShader(type, source) {
-        const gl = this.gl;
-        const shader = gl.createShader(type);
-        gl.shaderSource(shader, source.startsWith('#version 300 es') ? source : '#version 300 es\n' + source);
-        gl.compileShader(shader);
+        const gl = this.gl
+        const shader = gl.createShader(type)
+        gl.shaderSource(shader, source.startsWith('#version 300 es') ? source : '#version 300 es\n' + source)
+        gl.compileShader(shader)
         if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-            console.error('Shader compile error:', gl.getShaderInfoLog(shader));
-            console.error('Source:\n' + source);
+            console.error('Shader compile error:', gl.getShaderInfoLog(shader))
+            console.error('Source:\n' + source)
         }
-        return shader;
+        return shader
     }
 
     linkProgram() {
-        const gl = this.gl;
-        if (this.program) gl.deleteProgram(this.program);
-
-        const vertexShader = this._compileShader(gl.VERTEX_SHADER, this._vertexSource);
-        const fragmentShader = this._compileShader(gl.FRAGMENT_SHADER, this._fragmentSource);
-        const program = gl.createProgram();
-        gl.attachShader(program, vertexShader);
-        gl.attachShader(program, fragmentShader);
-        gl.linkProgram(program);
+        if (this.program) throw new Error("ShaderProgram.linkProgram() should not be called more than once.")
+        const gl = this.gl
+        const vertexShader = this._compileShader(gl.VERTEX_SHADER, this._vertexSource)
+        const fragmentShader = this._compileShader(gl.FRAGMENT_SHADER, this._fragmentSource)
+        const program = gl.createProgram()
+        gl.attachShader(program, vertexShader)
+        gl.attachShader(program, fragmentShader)
+        gl.linkProgram(program)
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-            console.error('Program link error:', gl.getProgramInfoLog(program));
+            console.error('Program link error:', gl.getProgramInfoLog(program))
         }
-        this.program = program;
-        this._uniformCache = {};
+        this.program = program
     }
 
     uniformLocation(name) {
-        if (name in this._uniformCache) return this._uniformCache[name];
-        const location = this.gl.getUniformLocation(this.program, name);
-        this._uniformCache[name] = location;
-        return location;
+        if (name in this._uniformCache) return this._uniformCache[name]
+        const location = this.gl.getUniformLocation(this.program, name)
+        this._uniformCache[name] = location
+        return location
     }
 
-    createUniform(name, func) {
-        this.uniforms[name] = func;
-        return this;
-    }
 
     _bindInputs(inTextures) {
-        const gl = this.gl;
+        const gl = this.gl
         for (let i = 0; i < inTextures.length; i++) {
-            inTextures[i]._bindRead(i);
-            const name = this.names[i] !== undefined ? this.names[i] : 'uInput' + i;
-            const location = this.uniformLocation(name);
-            if (location) gl.uniform1i(location, i);
+            inTextures[i]._bindTexture(i)
+            const name = this.names[i] !== undefined ? this.names[i] : 'uInput' + i
+            const location = this.uniformLocation(name)
+            if (location) gl.uniform1i(location, i)
         }
     }
 
     _bindOutputs(outTextures) {
-        const gl = this.gl;
+        const gl = this.gl
 
         if (outTextures.length === 0) {
-            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-            gl.viewport(0, 0, this.manager.width, this.manager.height);
-            return;
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            gl.viewport(0, 0, this.manager.width, this.manager.height)
+            return
         }
 
         if (outTextures.length === 1) {
-            gl.bindFramebuffer(gl.FRAMEBUFFER, outTextures[0]._framebuffer);
-            gl.viewport(0, 0, outTextures[0].width, outTextures[0].height);
-            return;
+            gl.bindFramebuffer(gl.FRAMEBUFFER, outTextures[0]._framebuffer)
+            gl.viewport(0, 0, outTextures[0].width, outTextures[0].height)
+            return
         }
 
-        if (!this._framebuffer) this._framebuffer = gl.createFramebuffer();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this._framebuffer);
-        const attachments = [];
+        if (!this._framebuffer) this._framebuffer = gl.createFramebuffer()
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this._framebuffer)
+        const attachments = []
         for (let i = 0; i < outTextures.length; i++) {
-            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, outTextures[i]._texture, 0);
-            attachments.push(gl.COLOR_ATTACHMENT0 + i);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, outTextures[i]._texture, 0)
+            attachments.push(gl.COLOR_ATTACHMENT0 + i)
         }
-        gl.drawBuffers(attachments);
-        gl.viewport(0, 0, outTextures[0].width, outTextures[0].height);
+        gl.drawBuffers(attachments)
+        gl.viewport(0, 0, outTextures[0].width, outTextures[0].height)
     }
 
     _draw() {
-        const gl = this.gl;
+        const gl = this.gl
+        if (this.mode != "quad" && !this.count) throw new Error("program.count missing!")
         if (this.mode === 'quad') {
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.manager._quadVertexBuffer);
-            gl.enableVertexAttribArray(0);
-            gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.manager._quadVertexBuffer)
+            gl.enableVertexAttribArray(0)
+            gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
         } else if (this.mode === 'points') {
-            gl.drawArrays(gl.POINTS, 0, this.count);
+            gl.drawArrays(gl.POINTS, 0, this.count)
         } else if (this.mode === 'lines') {
-            gl.drawArraysInstanced(gl.LINES, 0, 2, this.count);
+            gl.drawArraysInstanced(gl.LINES, 0, 2, this.count)
         } else if (this.mode === 'many') {
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.manager._quadVertexBuffer);
-            gl.enableVertexAttribArray(0);
-            gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
-        }
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.manager._quadVertexBuffer)
+            gl.enableVertexAttribArray(0)
+            gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count)
+        } else throw new Error("ShaderProgram._draw got invalid mode " + this.mode)
     }
 
     run(inTextures = [], outTextures = []) {
-        const gl = this.gl;
-        gl.useProgram(this.program);
+        const gl = this.gl
+        gl.useProgram(this.program)
 
-        this._bindInputs(inTextures);
-        this._bindOutputs(outTextures);
+        this._bindInputs(inTextures)
+        this._bindOutputs(outTextures)
 
         for (const name of Object.keys(this.uniforms)) {
-            const loc = this.uniformLocation(name);
-            if (loc) this.uniforms[name](gl, loc);
+            const loc = this.uniformLocation(name)
+            if (loc) this.uniforms[name](gl, loc)
         }
 
-        if (this.setup) this.setup(this);
-        this._draw();
-        if (this.cleanup) this.cleanup(this);
+        if (this.setup) this.setup(this)
+        this._draw()
+        if (this.cleanup) this.cleanup(this)
     }
 
     destroy() {
-        const gl = this.gl;
-        if (this.program) gl.deleteProgram(this.program);
-        if (this._framebuffer) gl.deleteFramebuffer(this._framebuffer);
+        const gl = this.gl
+        if (this.program) gl.deleteProgram(this.program)
+        if (this._framebuffer) gl.deleteFramebuffer(this._framebuffer)
     }
 }
