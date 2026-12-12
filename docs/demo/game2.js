@@ -78,6 +78,7 @@ class Game extends GameCore {
             this.gridColors = this.grid.map((x, i) => x.map((_, j) =>
                 [`hsl(${this.gridHues[j][i]} 50% 30%)`, `hsl(${this.gridHues[j][i]} 50% 40%)`]))
             this.gridImages = this.grid.map(x => x.map(_ => null))
+            this.gridFloors = this.grid.map(x => x.map(y => MM.randomColor()))
         }
         this.refreshHue = (j, i) => {
             this.gridColors[j][i] =
@@ -199,7 +200,9 @@ class Game extends GameCore {
         this.keyboarder.on_keyupDict["t"] = () => this.settings.tankControls = !this.settings.tankControls
         this.keyboarder.on_keyupDict["f"] = () => MM.toggleFullscreen(true)
         this.keyboarder.on_keyupDict["v"] = () => {
-            this.player.project = this.player.project === this.player.projectLinear ? this.player.projectPlanar : this.player.projectLinear
+            const planar = this.player.project === this.player.projectPlanar
+            this.player.project = planar ? this.player.projectLinear : this.player.projectPlanar
+            this.player.unproject = planar ? this.player.unprojectLinear : this.player.unprojectPlanar
         }
         this.keyboarder.on_keyupDict["b"] = () => {
             game.screen.imageSmoothingEnabled = !game.screen.imageSmoothingEnabled
@@ -338,6 +341,7 @@ class Game extends GameCore {
 
         this.keyboarder.on_keyupDict["e"] = () => {
             const r = this.raycast(0)
+            if (!r.lastIndex) return
             const [j, i] = r.lastIndex
             this.grid[j][i] = false
         }
@@ -392,7 +396,7 @@ class Game extends GameCore {
 
 
     //#region _raycastView
-    /**@param {Camera} camera  */
+    /**@param {Camera} camera @param {CanvasRenderingContext2D} ctx  */
     static _raycastView(ctx, grid, camera, {
         PIXELPERSTRIPE = 1,
         hColor = "green", vColor = "darkgreen",
@@ -411,34 +415,80 @@ class Game extends GameCore {
             FOV_DEGREES, pitch,
             FOV_RADIANS, horizon,
         } = camera
-        const collected = [] //return value (optional)
+        const stripe = PIXELPERSTRIPE
+        const collected = []
         const rayCount = (screenW / PIXELPERSTRIPE) | 0
         const diffRadians = Array.from({ length: rayCount }, (_, i) =>
-            -FOV_RADIANS / 2 + (i / (rayCount - 1) * FOV_RADIANS))
-        const anglesToCast = diffRadians.map(x => x + angle) //period handled by raycaster
-        const stripe = PIXELPERSTRIPE
+            // -FOV_RADIANS / 2 + (i / (rayCount - 1) * FOV_RADIANS)) //was not evenly spaced
+            camera.unproject(i * stripe + stripe / 2))
+        const anglesToCast = diffRadians.map(x => x + angle)
         const colorDefaults = [vColor, hColor]
         ctx.fillStyle = floorColor
         ctx.fillRect(0, 0, screenW, screenH)
         ctx.fillStyle = skyColor
         ctx.fillRect(0, 0, screenW, horizon)
+
+        //rays
+        const rays = []
+        /*
+        const floorsStr = new Set(
+            [[0, 0], [0, 1], [1, 0], [1, 1]]
+                .map(v => [v[0] + x, v[1] + y])
+                .map(v => v.map(Math.floor).join(","))
+        )
+                */
         for (let k = 0; k < rayCount; k++) {
-            const r = Game._raycast(grid, x, y, anglesToCast[k])
+            const r = rays[k] = Game._raycast(grid, x, y, anglesToCast[k])
             if (!r.hit) continue
+            /*
+            if (gridFloors) {
+                r.vIndicesList.concat(r.hIndicesList).forEach(k => {
+                    floorsStr.add(k.join(","))
+                })
+            }
+            */
+        }
+        /*
+                //floors
+                if (gridFloors) { // still not working
+                    floorsStr.forEach(str => {
+                        const [j, i] = str.split(",").map(Number)
+                        const color = gridFloors[j]?.[i]
+                        if (color) {
+                            const corners = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]]
+                            const pixels = corners.map(k => camera.project(k[0], k[1], 0,
+                                // { allowSpecialCase: true }
+                            ))
+                            if (pixels.every(x => x)) {
+                                ctx.beginPath()
+                                ctx.moveTo(pixels[3].screenX, pixels[3].screenY)
+                                ctx.fillStyle = color
+                                pixels.forEach(k => ctx.lineTo(k.screenX, k.screenY))
+                                ctx.fill()
+                            }
+                        }
+                    })
+                }
+        */
+        //walls
+        for (let k = 0; k < rayCount; k++) {
+            const r = rays[k]
+            if (!r) continue
             const i = r.lastIndex[0]
             const j = r.lastIndex[1]
-            const proj = camera.project(r.pos[0], r.pos[1], 0)
-            if (!proj) continue
-            const { perp } = proj
-            let h = screenH / perp
             let cellHeight = gridHeights ? gridHeights[j][i] : 1
             let cellBase = gridBases ? gridBases[j][i] : 0
+            const top = camera.project(r.pos[0], r.pos[1], cellHeight)
+            const bot = camera.project(r.pos[0], r.pos[1], cellBase)
+            if (!top || !bot) continue
+            const perp = top.perp
             let img = gridImages?.[j]?.[i]
             const rectToDrawXYWH = [
-                stripe * k,
-                horizon - h * (cellHeight - camera.z),
+                stripe * k, //should equal top.screenX anyways
+                // top.screenX,
+                top.screenY,
                 stripe,
-                h * (cellHeight - cellBase)
+                bot.screenY - top.screenY
             ]
             if (alwaysDrawColorsEvenIfImage || !img) {
                 ctx.fillStyle = (gridColors ? gridColors[j][i] : colorDefaults)[+r.isHorizontal]
@@ -465,15 +515,18 @@ class Game extends GameCore {
             r.perp = perp
             collectRaycastResults && collected.push(r)
         }
-        return { collected, anglesToCast, rayCount, stripe, diffRadians }
+
+        return {
+            collected, anglesToCast, rayCount, stripe, diffRadians,
+            // floorsDrawn: floorsStr.size
+        }
     }
     //#endregion
 
 
     //#region _raycast
     static _raycast(grid, x, y, angle, {
-        limit = 200,
-        sanitizeIndicesList: getFloors = false
+        limit = 200
     } = {}) {
         const EPSILON = 1e-9
         angle = angle - Math.floor(angle / TWOPI) * TWOPI
@@ -526,10 +579,8 @@ class Game extends GameCore {
                 [vHitPos, vHitVector, vDist, vIndicesList, vFlipped]
                 :
                 [hHitPos, hHitVector, hDist, hIndicesList, hFlipped]
-        const floors = []
-        if (getFloors) {
-            //TODO
-        }
+        const lastIndex = indicesList[indicesList.length - 1]
+
         return {
             hit, pos, vector, dist,
             isHorizontal,
@@ -538,7 +589,6 @@ class Game extends GameCore {
             lastIndex: indicesList.at(-1),
             hIndicesList,
             vIndicesList,
-            floors
         }
     }
 
@@ -560,6 +610,7 @@ class Game extends GameCore {
                 gridImages: this.gridImages,
                 skyColor: this.settings.skyColor,
                 floorColor: this.settings.floorColor,
+                gridFloors: this.gridFloors
             }
         )
         this.extraPoints = res.collected?.map(x => x.pos)
@@ -578,11 +629,11 @@ class Game extends GameCore {
         const nextX = nx
         const r = this.player.radius
         const vectors = [[r, r], [r, -r], [-r, r], [-r, -r]]
-        if (vectors.every(([vx, vy]) => this.g(currentY + vx | 0, nextX + vy | 0, false))
+        if (vectors.every(([vx, vy]) => this.g(Math.floor(currentY + vx), Math.floor(nextX + vy), false))
         ) this.player.x = nx
         const currentX = this.player.x
         const nextY = ny
-        if (vectors.every(([vx, vy]) => this.g(nextY + vx | 0, currentX + vy | 0, false))
+        if (vectors.every(([vx, vy]) => this.g(Math.floor(nextY + vx), Math.floor(currentX + vy), false))
         ) this.player.y = ny
 
     }
@@ -721,13 +772,17 @@ class Camera {
         return { screenX, screenY, perp, diff, horizon, pixelsPerRadian }
     }
 
-    projectPlanar(pX, pY, pZ) {
+    projectPlanar(pX, pY, pZ, { allowSpecialCase = false } = {}) {
+        const EPSILON = 1e-3
         const dx = pX - this.x
         const dy = pY - this.y
         const cosA = Math.cos(this.angle)
         const sinA = Math.sin(this.angle)
-        const perp = dx * cosA + dy * sinA
-        if (perp <= 1e-9) return null
+        let perp = dx * cosA + dy * sinA
+        if (perp <= EPSILON) {
+            if (!allowSpecialCase) return
+            perp = EPSILON
+        }
         const lateral = -dx * sinA + dy * cosA
         const diff = Math.atan2(lateral, perp)
         const focal = (this.screenW / 2) / Math.tan(this.FOV_DEGREES * ONEDEG / 2)
@@ -737,6 +792,15 @@ class Camera {
         return { screenX, screenY, perp, diff, horizon, pixelsPerRadian: focal }
     }
     project = this.projectPlanar
+
+    unprojectLinear(screenX) {
+        return (screenX - this.screenW / 2) / (this.screenW / (this.FOV_DEGREES * ONEDEG))
+    }
+    unprojectPlanar(screenX) {
+        const focal = (this.screenW / 2) / Math.tan(this.FOV_DEGREES * ONEDEG / 2)
+        return Math.atan((screenX - this.screenW / 2) / focal)
+    }
+    unproject = this.unprojectPlanar
 }
 
 
