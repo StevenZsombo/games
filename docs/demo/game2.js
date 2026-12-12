@@ -368,6 +368,7 @@ class Game extends GameCore {
         gridHeights = null, //number grid, default 1
         gridColors = null, //[vert,hori] grid, default [vColor,hColor]
         gridImages = null, //Image or [vertImage,horiImage]
+        alwaysDrawColorsEvenIfImage = false,
         floorColor = "lightgray",
         skyColor = "lightblue",
     }) {
@@ -400,6 +401,10 @@ class Game extends GameCore {
                 stripe,
                 h * (cellHeight - cellBase)
             ]
+            if (alwaysDrawColorsEvenIfImage || !img) {
+                ctx.fillStyle = (gridColors ? gridColors[j][i] : colorDefaults)[+r.isHorizontal]
+                ctx.fillRect(...rectToDrawXYWH)
+            }
             if (img) {
                 if (Array.isArray(img)) img = img[+r.isHorizontal]
                 const sourceXgrid = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
@@ -414,11 +419,8 @@ class Game extends GameCore {
                     img.height,
                     ...rectToDrawXYWH
                 )
-
-            } else {
-                ctx.fillStyle = (gridColors ? gridColors[j][i] : colorDefaults)[+r.isHorizontal]
-                ctx.fillRect(...rectToDrawXYWH)
             }
+
             r.x = stripe * k
             r.k = k
             r.perp = perp
