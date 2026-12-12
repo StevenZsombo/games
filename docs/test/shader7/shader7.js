@@ -53,6 +53,12 @@ sm.canvas.addEventListener("pointercancel", _ => { mouser.held = false })
 const colors =
     ["red", "green", "blue", "purple", "orange", "pink", "white", "yellow", "cyan", "darkgreen"]
         .slice(0, searchParams.colors || 3)
+if (searchParams.colors && colors.length < searchParams.colors) {
+    while (colors.length < searchParams.colors)
+        colors.push([[0, 0, 0]
+            .map(_ => MM.randomInt(100, 200))]
+            .map(([r, g, b]) => `rgb(${r},${g},${b})`))
+}
 const RGB = colors.map(x => MM.namedColorToRGB(x))
 
 
@@ -326,7 +332,16 @@ to change the maximum number of particles and colors,
 and canvas dimensions.
 `)
     })
-    createButton("randomize", () => {
+    createButton(`count=${PARTICLES_PER_COLOR},colors=${colors.length}`, () => {
+        const p =
+            prompt("Type in the number of particles per color and the number of colors you wish to have.\nDo not change the format, just the numbers!",
+                `count=${PARTICLES_PER_COLOR},colors=${colors.length}`
+            )
+        if (!p) return
+        location.hash = ""
+        location.search = p
+    })
+    createButton("randomize attraction!", () => {
         attractions.forEach((x, i) => attractions[i] = x.map(_ => MM.randomInt(-config.SLIDER_EDGES / 2, config.SLIDER_EDGES / 2)))
         refreshSliders()
         location.hash = ""
