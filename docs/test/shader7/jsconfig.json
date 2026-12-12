@@ -6,11 +6,15 @@
     "include": [
         "./*.js",
         "../../zs/*.js",
-        "../shared/*.js"
+        "../shared/*.js",
+        "other.js",
+        "sm2.js"
     ],
     "exclude": [
         "node_modules",
         "./sketch*.js",
         "*/zs/sketch*.js",
+        "sm.js",
+        "shader7.js",
     ]
 }

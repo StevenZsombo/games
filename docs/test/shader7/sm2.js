@@ -1,3 +1,4 @@
+//#region ShaderManager
 class ShaderManager {
     constructor(width, height) {
         this.canvas = document.createElement('canvas')
@@ -23,8 +24,8 @@ class ShaderManager {
         return buffer
     }
 
-    createTexture(type, width, height = 1) {
-        return new ShaderTexture(this.gl, type, width, height)
+    createTexture(width, height = 1, type = "float") {
+        return new ShaderTexture(this.gl, width, height,type)
     }
 
     linkProgram(vertexSource, fragmentSource, opts = {}) {
@@ -54,11 +55,29 @@ class ShaderManager {
         this.run_more()
         this.cleanup()
     }
+
+
+    //#region Snippets
+    static Snippets = {
+        quad_VS_nothing: (highp = true) =>
+            `precision ${highp ? "highp" : "mediump"} float;
+        layout(location = 0) in vec2 pos;
+        void main(){ gl_Position = vec4(pos,0.0,1.0); }`,
+        precision: (highp = true) => `precision ${highp ? "highp" : "mediump"} float;`,
+        tf: (sampler2Dname, indexName) =>
+            `texelFetch(${sampler2Dname}, ivec2(${indexName},0),0)`,
+        tfW: (sampler2Dname, indexName, widthName) =>
+            `texelFetch(${sampler2Dname},ivec2(${indexName} % ${widthName}, ${indexName} / ${widthName}),0)`,
+        posWH: (vec2name, W, H) => //flips Y
+            `vec4((${vec2name}) / vec2(${W}.0, ${H}.0) * 2.0 - 1.0, 0.0, 1.0) * vec4(1.0, -1.0, 1.0, 1.0);`,
+    }
+    //#endregion
 }
+//#endregion
 
-
+//#region ShaderTexture
 class ShaderTexture {
-    constructor(gl, type, width, height) {
+    constructor(gl,  width, height,type) {
         this.gl = gl
         this.type = type   // "float" | "int" | "uint"
         this.width = width
@@ -161,8 +180,9 @@ class ShaderTexture {
         return tex
     }
 }
+//#endregion
 
-
+//#region ShaderProgram
 class ShaderProgram {
     constructor(manager, vertexSource, fragmentSource, opts = {}) {
         this.manager = manager
@@ -299,3 +319,4 @@ class ShaderProgram {
         if (this._framebuffer) gl.deleteFramebuffer(this._framebuffer)
     }
 }
+//#endregion
