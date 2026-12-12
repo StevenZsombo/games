@@ -53,20 +53,20 @@ class Game extends GameCore {
     }
 
     async initialize_async() {
-        this.player = {
-            ...new Camera(),
-            speed: this.settings.playerBaseSpeed,
-            baseSpeed: this.settings.playerBaseSpeed,
-            sprintSpeed: this.settings.playerSprintSpeed,
-            crawlSpeed: this.settings.playerCrawlSpeed,
-            turnSpeed: this.settings.playerTurnSpeed,
-            reset: function () {
-                const good = game.arr().find(x => !x[2])
-                this.x = good[0] + .5
-                this.y = good[1] + .5
-            },
-        }
-
+        this.player =
+            Object.assign(new Camera(), {
+                speed: this.settings.playerBaseSpeed,
+                baseSpeed: this.settings.playerBaseSpeed,
+                sprintSpeed: this.settings.playerSprintSpeed,
+                crawlSpeed: this.settings.playerCrawlSpeed,
+                turnSpeed: this.settings.playerTurnSpeed,
+                radius: 0.2,
+                reset: function () {
+                    const good = game.arr().find(x => !x[2])
+                    this.x = good[0] + .5
+                    this.y = good[1] + .5
+                },
+            })
         this.arr = () => this.grid.flatMap((x, i) => x.map((v, j) => [j, i, v]))
         this.createMap = () => {
             this.bsp = MM.bsp({ cols: this.settings.mapCols, rows: this.settings.mapRows, iterations: 8, minSize: 5 })
@@ -77,6 +77,7 @@ class Game extends GameCore {
             this.gridHues = this.grid.map(x => x.map(_ => 120))
             this.gridColors = this.grid.map((x, i) => x.map((_, j) =>
                 [`hsl(${this.gridHues[j][i]} 50% 30%)`, `hsl(${this.gridHues[j][i]} 50% 40%)`]))
+            this.gridImages = this.grid.map(x => x.map(_ => null))
         }
         this.refreshHue = (j, i) => {
             this.gridColors[j][i] =
@@ -197,6 +198,12 @@ class Game extends GameCore {
 
         this.keyboarder.on_keyupDict["t"] = () => this.settings.tankControls = !this.settings.tankControls
         this.keyboarder.on_keyupDict["f"] = () => MM.toggleFullscreen(true)
+        this.keyboarder.on_keyupDict["v"] = () => {
+            this.player.project = this.player.project === this.player.projectLinear ? this.player.projectPlanar : this.player.projectLinear
+        }
+        this.keyboarder.on_keyupDict["b"] = () => {
+            game.screen.imageSmoothingEnabled = !game.screen.imageSmoothingEnabled
+        }
         this.info = new Button({
             width: 500, height: 500,
             x: 20, y: this.HEIGHT - 500,
@@ -205,7 +212,10 @@ class Game extends GameCore {
             fontSize: 24,
             dynamicText: () =>
                 `WASD - move\nT - tank controls ${this.settings.tankControls ? "ON" : "OFF"}`
-                + `\nY - settings\nMinimap can be dragged & zoomed\nDisplay can be clicked for pointerlock`
+                + `\nY - settings\nMinimap can be dragged & zoomed`
+                + `\nV - projection type: ${this.player.project === this.player.projectLinear ? "linear" : "planar"}`
+                + `\nB - AA ${game.screen.imageSmoothingEnabled ? "on" : "off"}`
+                + `\nDisplay can be clicked for pointerlock`
                 + "\n" + "x y angle".split(" ").flatMap(x => [x, ":", this.player[x].toPrecision(3), ","]).join("")
                 + `stripeW:${this.stripe}`
                 + "\n567890"
@@ -232,10 +242,50 @@ class Game extends GameCore {
         }
 
         await this.initSprites()
+        await this.initTextures()
     }
     //#endregion
     initRaycast() {
 
+    }
+
+    async initTextures() {
+        const canvas = this.cropper.secondCanvas
+        const ctx = this.cropper.ctx
+        const SIZE = 128
+        canvas.width = canvas.height = SIZE
+        const xywh = [0, 0, SIZE, SIZE]
+        const out = []
+        for (let i = 0; i < 2; i++) {
+            ctx.fillStyle = ["hsl(120 50% 50%)", "hsl(120 50% 35%)"][i]
+            ctx.fillRect(...xywh)
+            const linescoords = [
+                [0, 0, 4, 0],
+                [0, 1, 4, 1],
+                [0, 2, 4, 2],
+                [0, 3, 4, 3],
+                [0, 4, 4, 4],
+                [2, 0, 2, 1],
+                [2, 2, 2, 3],
+                [0, 1, 0, 2],
+                [4, 1, 4, 2],
+                [0, 3, 0, 4],
+                [4, 3, 4, 4],
+
+            ].map(x => x.map(c => c / 4 * SIZE))
+            ctx.lineWidth = SIZE * 0.05 | 0
+            const drawLine = (a, b, c, d, color) => {
+                ctx.strokeStyle = color
+                ctx.beginPath()
+                ctx.moveTo(a, b + ctx.lineWidth * .5)
+                ctx.lineTo(c, d + ctx.lineWidth * .5)
+                ctx.stroke()
+            }
+            linescoords.forEach(x => drawLine(...x, "black"))
+            out.push(this.cropper.asNewCanvas())
+        }
+        this.wallTexture = out
+        this.gridImages.forEach(x => x.fill(this.wallTexture))
     }
 
     async initSprites() {
@@ -249,7 +299,7 @@ class Game extends GameCore {
         this.viewer.add_drawable({ draw: drawAllSprites }, 6) //above the stripes
 
         const img = await Cropper.loadImagePromise("enemy.png")
-        const s = new Sprite(0, 0, .5, .5)
+        const s = new Sprite(0, 0, .3, .3)
         s.topleftatV(this.player)
         s.img = img
         this.sprites.add(s)
@@ -297,9 +347,7 @@ class Game extends GameCore {
     drawSprite(ctx, sprite, camera
     ) {
         if (!sprite.img) return
-        const proj = Game._project(sprite.x, sprite.y, sprite.z ?? 0,
-            camera
-        )
+        const proj = camera.project(sprite.x, sprite.y, sprite.z ?? 0)
         if (!proj) return
         const { screenX, screenY, perp, diff, horizon, pixelsPerRadian } = proj
         const FOV_RADIANS = camera.FOV_DEGREES * ONEDEG
@@ -341,24 +389,6 @@ class Game extends GameCore {
             h
         )
     }
-    //#region project
-    static _project(pX, pY, pZ, camera) {
-        const { x, y, z, angle, screenW, screenH, pitch, FOV_DEGREES } = camera
-        const dx = pX - x
-        const dy = pY - y
-        const cosA = Math.cos(angle)
-        const sinA = Math.sin(angle)
-        const perp = dx * cosA + dy * sinA
-        if (perp <= 1e-9) return null
-        const lateral = -dx * sinA + dy * cosA
-        const diff = Math.atan2(lateral, perp)
-        const pixelsPerRadian = screenW / (FOV_DEGREES * ONEDEG)
-        const horizon = screenH / 2 + pitch
-        const screenX = screenW / 2 + diff * pixelsPerRadian
-        const screenY = horizon + (z - pZ) * screenH / perp
-        return { screenX, screenY, perp, diff, horizon, pixelsPerRadian }
-    }
-    //#endregion
 
 
     //#region _raycastView
@@ -376,15 +406,17 @@ class Game extends GameCore {
         floorColor = "lightgray",
         skyColor = "lightblue",
     } = {}) {
-        const { x, y, angle, screenW, screenH, FOV_DEGREES, pitch } = camera
+        const {
+            x, y, angle, screenW, screenH,
+            FOV_DEGREES, pitch,
+            FOV_RADIANS, horizon,
+        } = camera
         const collected = [] //return value (optional)
         const rayCount = (screenW / PIXELPERSTRIPE) | 0
-        const FOV_RADIANS = FOV_DEGREES / 180 * Math.PI
         const diffRadians = Array.from({ length: rayCount }, (_, i) =>
             -FOV_RADIANS / 2 + (i / (rayCount - 1) * FOV_RADIANS))
         const anglesToCast = diffRadians.map(x => x + angle) //period handled by raycaster
         const stripe = PIXELPERSTRIPE
-        const horizon = screenH / 2 + pitch
         const colorDefaults = [vColor, hColor]
         ctx.fillStyle = floorColor
         ctx.fillRect(0, 0, screenW, screenH)
@@ -395,14 +427,16 @@ class Game extends GameCore {
             if (!r.hit) continue
             const i = r.lastIndex[0]
             const j = r.lastIndex[1]
-            const perp = r.dist * Math.cos(diffRadians[k])
+            const proj = camera.project(r.pos[0], r.pos[1], 0)
+            if (!proj) continue
+            const { perp } = proj
             let h = screenH / perp
             let cellHeight = gridHeights ? gridHeights[j][i] : 1
             let cellBase = gridBases ? gridBases[j][i] : 0
             let img = gridImages?.[j]?.[i]
             const rectToDrawXYWH = [
                 stripe * k,
-                horizon - h * (cellHeight - 0.5),
+                horizon - h * (cellHeight - camera.z),
                 stripe,
                 h * (cellHeight - cellBase)
             ]
@@ -540,12 +574,16 @@ class Game extends GameCore {
     //#region update_more
 
     slidePlayerTo(nx, ny) {
-        const currentY = Math.floor(this.player.y)
-        const nextX = Math.floor(nx)
-        if (this.g(currentY, nextX, false)) this.player.x = nx
-        const currentX = Math.floor(this.player.x)
-        const nextY = Math.floor(ny)
-        if (this.g(nextY, currentX, false)) this.player.y = ny
+        const currentY = this.player.y
+        const nextX = nx
+        const r = this.player.radius
+        const vectors = [[r, r], [r, -r], [-r, r], [-r, -r]]
+        if (vectors.every(([vx, vy]) => this.g(currentY + vx | 0, nextX + vy | 0, false))
+        ) this.player.x = nx
+        const currentX = this.player.x
+        const nextY = ny
+        if (vectors.every(([vx, vy]) => this.g(nextY + vx | 0, currentX + vy | 0, false))
+        ) this.player.y = ny
 
     }
     update_more(dt) {
@@ -575,9 +613,18 @@ class Game extends GameCore {
         const ny = y + Math.sin(ang) * speed * dt * vel
         this.slidePlayerTo(nx, ny)
 
+        if (h.r && this.isGrounded) {
+            this.isGrounded = false
+            Anim.stepper(this.player, 800, "z", 0.5, .95, {
+                lerp: t => 1 - (2 * t - 1) ** 2,
+                add: this,
+                on_end: () => this.isGrounded = true
+            })
 
+        }
 
     }
+    isGrounded = true
     //#endregion
 
 
@@ -654,6 +701,42 @@ class Camera {
     screenH = 1080
     FOV_DEGREES = 80
 
+    get horizon() { return this.screenH / 2 + this.pitch }
+    get FOV_RADIANS() { return this.FOV_DEGREES / 180 * Math.PI }
+    get pixelsPerRadian() { return this.screenW / (this.FOV_DEGREES / 180 * Math.PI) }
+
+    projectLinear(pX, pY, pZ) {
+        const dx = pX - this.x
+        const dy = pY - this.y
+        const cosA = Math.cos(this.angle)
+        const sinA = Math.sin(this.angle)
+        const perp = dx * cosA + dy * sinA
+        if (perp <= 1e-9) return null
+        const lateral = -dx * sinA + dy * cosA
+        const diff = Math.atan2(lateral, perp)
+        const pixelsPerRadian = this.screenW / (this.FOV_DEGREES * ONEDEG)
+        const horizon = this.screenH / 2 + this.pitch
+        const screenX = this.screenW / 2 + diff * pixelsPerRadian
+        const screenY = horizon + (this.z - pZ) * this.screenH / perp
+        return { screenX, screenY, perp, diff, horizon, pixelsPerRadian }
+    }
+
+    projectPlanar(pX, pY, pZ) {
+        const dx = pX - this.x
+        const dy = pY - this.y
+        const cosA = Math.cos(this.angle)
+        const sinA = Math.sin(this.angle)
+        const perp = dx * cosA + dy * sinA
+        if (perp <= 1e-9) return null
+        const lateral = -dx * sinA + dy * cosA
+        const diff = Math.atan2(lateral, perp)
+        const focal = (this.screenW / 2) / Math.tan(this.FOV_DEGREES * ONEDEG / 2)
+        const horizon = this.screenH / 2 + this.pitch
+        const screenX = this.screenW / 2 + Math.tan(diff) * focal
+        const screenY = horizon + (this.z - pZ) * this.screenH / perp
+        return { screenX, screenY, perp, diff, horizon, pixelsPerRadian: focal }
+    }
+    project = this.projectPlanar
 }
 
 
