@@ -404,7 +404,8 @@ class Game extends GameCore {
                 if (Array.isArray(img)) img = img[+r.isHorizontal]
                 const sourceXgrid = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
                 let sourceX = (r.flipped ? 1 - sourceXgrid : sourceXgrid) * img.width
-                if (sourceX + stripe > img.width) sourceX = img.width - stripe //can't exceed the texture
+                //can't exceed the texture or there will be seams
+                if (sourceX + stripe > img.width) sourceX = img.width - stripe
                 ctx.drawImage(
                     img,
                     sourceX,
