@@ -9,11 +9,13 @@ class ShaderManager {
     /**@type {WebGLBuffer} */ _quadVertexBuffer
     /**@type {() => void} */ run_more = () => { }
 
-    constructor(width, height) {
+    constructor(width, height, antialias = false) {
+        if (!width || !height) throw new Error("new ShaderManager missing width or height")
         this.canvas = document.createElement('canvas')
+        this.canvas.style.imageRendering = antialias ? "auto" : "pixelated"
         this.width = this.canvas.width = width
         this.height = this.canvas.height = height
-        this.gl = this.canvas.getContext('webgl2')
+        this.gl = this.canvas.getContext('webgl2', { antialias: antialias })
         this.gl.getExtension('EXT_color_buffer_float')
 
         this._quadVertexBuffer = this._createQuadVertexBuffer()
@@ -26,7 +28,7 @@ class ShaderManager {
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
         return buffer
     }
-
+    /** @param {"float"|"int"|"uint"|"small"} type   */
     createTexture(width, height = 1, type = "float") {
         return new ShaderTexture(this.gl, width, height, type)
     }
@@ -41,15 +43,17 @@ class ShaderManager {
         return new ShaderProgram(this, vertexSource, fragmentSource, opts)
     }
 
+
+
     /**
      * @param {string} [vertexSource=ShaderManager.Snippets.quad_VS_nothing()]
-     *        (reads) layout(location = 0) in vec2 pos // the quad corner, -1..1, mathY
-     *        (writes) gl_Position = vec4(pos, 0.0, 1.0)
-     *        Runs 4 times. The FS paints per-pixel.
+     * - (reads) layout(location = 0) in vec2 pos // the quad corner, -1..1, mathY
+     * - (writes) gl_Position = vec4(pos, 0.0, 1.0)
+     * - Runs 4 times. The FS paints per-pixel.
      * @param {string} fragmentSource
-     *        (reads) gl_FragCoord // WH mathY
-     *        (writes) layout(location = 0) out vec4 whatever
-     * @param {{}} [opts={}]
+     * - (reads) gl_FragCoord // WH mathY
+     * - (writes) layout(location = 0) out vec4 whatever
+     * @param {ProgramOpts} [opts={}]
      * @returns {ShaderProgram}
      */
     linkQuad(vertexSource = ShaderManager.Snippets.quad_VS_nothing(), fragmentSource, opts = {}) {
@@ -59,15 +63,15 @@ class ShaderManager {
 
     /**
      * @param {string} vertexSource
-     *        (reads) gl_VertexID // 0..count-1
-     *        (writes) gl_PointSize // in pixels
-     *        (writes) gl_Position // -1..1 mathY
-     *        Runs count times.
+     * - (reads) gl_VertexID // 0..count-1
+     * - (writes) gl_PointSize // in pixels
+     * - (writes) gl_Position // -1..1 mathY
+     * - Runs count times.
      * @param {string} fragmentSource
-     *        (reads) gl_FragCoord // WH mathY
-     *        (reads) gl_PointCoord // 0..1 across the point sprite, Y-down
-     *        (writes) layout(location = 0) out vec4 whatever
-     * @param {{}} [opts={}]
+     * - (reads) gl_FragCoord // WH mathY
+     * - (reads) gl_PointCoord // 0..1 across the point sprite, Y-down
+     * - (writes) layout(location = 0) out vec4 whatever
+     * @param {ProgramOpts} [opts={}]
      * @returns {ShaderProgram}
      */
     linkPoints(vertexSource, fragmentSource, opts = {}) {
@@ -77,14 +81,14 @@ class ShaderManager {
 
     /**
      * @param {string} vertexSource
-     *        (reads) gl_InstanceID // 0..count-1 (which line)
-     *        (reads) gl_VertexID // 0 or 1 (which endpoint)
-     *        (writes) gl_Position // -1..1 mathY
-     *        Runs 2*count times. Non-flat out varyings are interpolated along the line.
+     * - (reads) gl_InstanceID // 0..count-1 (which line)
+     * - (reads) gl_VertexID // 0 or 1 (which endpoint)
+     * - (writes) gl_Position // -1..1 mathY
+     * - Runs 2*count times. Non-flat out varyings are interpolated along the line.
      * @param {string} fragmentSource
-     *        (reads) gl_FragCoord // WH mathY
-     *        (writes) layout(location = 0) out vec4 whatever
-     * @param {{}} [opts={}]
+     * - (reads) gl_FragCoord // WH mathY
+     * - (writes) layout(location = 0) out vec4 whatever
+     * @param {ProgramOpts} [opts={}]
      * @returns {ShaderProgram}
      */
     linkLines(vertexSource, fragmentSource, opts = {}) {
@@ -94,16 +98,16 @@ class ShaderManager {
 
     /**
      * @param {string} vertexSource
-     *        (reads) layout(location = 0) in vec2 pos // the quad corner, -1..1, mathY
-     *        (reads) gl_VertexID // 0..3 (which corner)
-     *        (reads) gl_InstanceID // 0..count-1 (which copy)
-     *        (writes) gl_Position // -1..1 mathY
-     *        Runs 4*count times (4 corners × count copies).
+     * - (reads) layout(location = 0) in vec2 pos // the quad corner, -1..1, mathY
+     * - (reads) gl_VertexID // 0..3 (which corner)
+     * - (reads) gl_InstanceID // 0..count-1 (which copy)
+     * - (writes) gl_Position // -1..1 mathY
+     * - Runs 4*count times (4 corners × count copies).
      * @param {string} fragmentSource
-     *        (reads) gl_FragCoord // WH mathY
-     *        (writes) layout(location = 0) out vec4 whatever
-     *        (gl_PointCoord is NOT available — this is not a point sprite)
-     * @param {{}} [opts={}]
+     * - (reads) gl_FragCoord // WH mathY
+     * - (writes) layout(location = 0) out vec4 whatever
+     * - (gl_PointCoord is NOT available — this is not a point sprite)
+     * @param {ProgramOpts} [opts={}]
      * @returns {ShaderProgram}
      */
     linkMany(vertexSource, fragmentSource, opts = {}) {
@@ -135,7 +139,7 @@ class ShaderManager {
         this.cleanup()
     }
 
-    createImage(image) {
+    createTextureFromImage(image) {
         const gl = this.gl
         if (!image || !image.width || !image.height)
             throw new Error("constructImage: failed, broken image.")
