@@ -1,7 +1,10 @@
-const W = 1000
-const H = 1000
+"use strict"
+const searchParams = location.search.slice(1).split("_").map(Number)
+const W = searchParams[0] || 500
+const H = searchParams[1] || 500
 const sm = new ShaderManager(W, H)
 const gl = sm.gl
+sm.BGCOLOR = [0, 0, .2, 1]
 
 
 
@@ -9,8 +12,9 @@ let texSwap1 = sm.createTexture(W, H, "small")
 let texSwap2 = sm.createTexture(W, H, "small")
 
 
-config = {
-    BRUSHSIZE: 10
+const config = {
+    BRUSHSIZE: 10,
+    FRAMES_PER_CYCLE: 1,
 }
 
 //#region mouser
@@ -61,6 +65,10 @@ sm.canvas.addEventListener("wheel", ev => {
 }, { passive: false })
 //#endregion
 
+const keys = {}
+document.onkeydown = ev => keys[ev.key.toLowerCase()] = true
+document.onkeyup = ev => keys[ev.key.toLowerCase()] = false
+
 const moveP = sm.linkQuad(
     `
 precision mediump float;
@@ -74,6 +82,8 @@ void main(){
 precision mediump float;
 uniform sampler2D uState;
 uniform vec3 uMouse;
+uniform vec2 utrans;
+uniform float uzoom;
 ${Object.keys(config).map(k => `uniform float u${k};`).join("\n")}
 layout(location=0) out vec4 outState;
 void main(){
@@ -81,10 +91,14 @@ void main(){
     int x = int(gl_FragCoord.x);
     int y = int(gl_FragCoord.y);
     vec4 me = texelFetch(uState,ivec2(x,y),0);
-    if (uMouse.z == 1.0 && 
-        abs((uMouse.xy-gl_FragCoord.xy).x) < uBRUSHSIZE &&
-        abs((uMouse.xy-gl_FragCoord.xy).y) < uBRUSHSIZE
-        ){outState = vec4(me.xyz, 1.0); return;}
+    if (uMouse.z == 1.0){ 
+    vec2 where = uMouse.xy/uzoom+utrans;
+        if(abs((where-gl_FragCoord.xy).x) < uBRUSHSIZE &&
+            abs((where-gl_FragCoord.xy).y) < uBRUSHSIZE
+        ){
+            outState = vec4(me.xyz, 1.0); return;
+        }
+    }
     float alive = me.w;
     float surviving = 0.0;
     ${(() => {
@@ -94,7 +108,8 @@ void main(){
     `).join("")
     })()}
     if (neighbours == 2) { surviving = alive; }
-    if (neighbours == 3) { surviving = 1.0; }
+    else if (neighbours == 3) { surviving = 1.0; }
+    else {surviving = 0.0;}
     outState = vec4(me.xyz,surviving);
 }
     `,
@@ -103,7 +118,11 @@ void main(){
         uniforms: {
             ...Object.fromEntries(Object.keys(config).map(k => [`u${k}`, (gl, loc) => gl.uniform1f(loc, config[k])])),
 
-            uMouse: (gl, loc) => gl.uniform3f(loc, mouser.x, (H - 1 - mouser.y), mouser.held)
+            uMouse: (gl, loc) => gl.uniform3f(loc, mouser.x, (H - 1 - mouser.y),
+                +keys.a //whether a is held
+            ),
+            uzoom: (gl, loc) => gl.uniform1f(loc, zoom),
+            utrans: (gl, loc) => gl.uniform2f(loc, ...trans),
         }
     }
 )
@@ -111,23 +130,26 @@ void main(){
 
 const drawP = sm.linkQuad(
     `
-precision mediump float;
+precision highp float;
 layout(location=0) in vec2 pos;
+out vec2 texCoord;
+uniform float uzoom;
+uniform vec2 utrans;
 void main(){
-    gl_Position = vec4(pos.x,pos.y,0.0,1.0);
+    texCoord = (pos+1.0)/2.0 * vec2(${W},${H});
+    vec2 screen = (texCoord - utrans) * uzoom;
+    gl_Position = vec4((screen / vec2(${W},${H}))*2.0 - 1.0,0.0,1.0);
 }
 
 `,
     `
-precision mediump float;
+precision highp float;
 uniform sampler2D uState;
 ${Object.keys(config).map(k => `uniform float u${k};`).join("\n")}
-uniform float uzoom;
-uniform vec2 utrans;
 out vec4 color;
+in vec2 texCoord;
 void main(){
-    vec2 uv = gl_FragCoord.xy / uzoom + utrans;
-    vec4 me = texelFetch(uState,ivec2(uv),0);
+    vec4 me = texelFetch(uState,ivec2(texCoord),0);
     color = me;
 }
 
@@ -143,10 +165,14 @@ void main(){
 )
 
 
-
+let skip = 0
 sm.run_more = () => {
-    moveP.run([texSwap1], [texSwap2]);
-    [texSwap1, texSwap2] = [texSwap2, texSwap1]
+    skip++
+    if (skip >= config.FRAMES_PER_CYCLE) {
+        moveP.run([texSwap1], [texSwap2]);
+        [texSwap1, texSwap2] = [texSwap2, texSwap1]
+        skip = 0
+    }
     drawP.run([texSwap1])
 }
 
@@ -157,6 +183,7 @@ sm.canvas.style.backgroundColor = "white"
 
 let frameData = []
 let framerate = () => frameData.reduce((s, t) => s + 1 / t, 0) / frameData.length
+const frLab = document.createElement("label")
 let dt
 let lastTime = performance.now()
 const gameloop = () => {
@@ -164,9 +191,10 @@ const gameloop = () => {
     lastTime = performance.now()
     frameData.push(dt)
     if (frameData.length > 60) frameData.shift()
+    frLab && (frLab.textContent = `Framerate: ${framerate().toFixed(1)}`)
     if (dt > .03) dt = .03
-
     sm.run()
+
     requestAnimationFrame(gameloop)
 }
 
@@ -182,6 +210,11 @@ left.appendChild(sm.canvas)
 pageDiv.appendChild(right)
 right.style.display = "flex"
 right.style.flexDirection = "column"
+const searchButton = document.createElement("button")
+searchButton.textContent = `W = ${W}, H = ${H}`
+searchButton.onclick = () => location.search = prompt("Input desired width_height exactly in that format:", `${W}_${H}`)
+right.appendChild(searchButton)
+right.appendChild(frLab)
 const configSliders = Object.keys(config)
     .map((k) => {
         const label = document.createElement("label")
@@ -191,8 +224,14 @@ const configSliders = Object.keys(config)
         const inp = document.createElement("input")
         inp.type = "range"
         inp.obj = { setText, k }
-        inp.min = 0
-        inp.max = 200
+        if (k == "FRAMES_PER_CYCLE") {
+            inp.min = 1
+            inp.max = 60
+        } if (k == "BRUSHSIZE") {
+            inp.min = 1
+            inp.max = 100
+        }
+
         inp.oninput = () => {
             config[k] = +inp.value
             refreshSliders()
@@ -209,3 +248,4 @@ const refreshSliders = () => {
         x.value = config[x.obj.k]
     })
 }
+refreshSliders()
