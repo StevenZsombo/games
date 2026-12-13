@@ -1,0 +1,2 @@
+const sm = new ShaderManager()
+

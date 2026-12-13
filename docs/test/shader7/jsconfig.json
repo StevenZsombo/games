@@ -7,14 +7,15 @@
         "./*.js",
         "../../zs/*.js",
         "../shared/*.js",
-        "other.js",
-        "sm2.js"
+        "conway.js",
+        "sm2.js",
     ],
     "exclude": [
         "node_modules",
         "./sketch*.js",
         "*/zs/sketch*.js",
         "sm.js",
+        "other.js",
         "shader7.js",
     ]
 }
