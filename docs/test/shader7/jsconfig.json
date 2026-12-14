@@ -1,0 +1,21 @@
+{
+    "compilerOptions": {
+        "target": "ES6",
+        "module": "commonjs"
+    },
+    "include": [
+        "./*.js",
+        "../../zs/*.js",
+        "../shared/*.js",
+        "conway.js",
+        "sm2.js",
+    ],
+    "exclude": [
+        "node_modules",
+        "./sketch*.js",
+        "*/zs/sketch*.js",
+        "sm.js",
+        "other.js",
+        "shader7.js",
+    ]
+}
