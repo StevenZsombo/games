@@ -3,8 +3,8 @@ var stgs = {
     tolerance: 0.02,
     stage: -1, //-1 for level selector
     victories: [],
-    allowVictoryByAlternateValues: true, //yet to be implemented
-    alternateVictoryCheckForX: [...MM.range(1, 20).map(x => (x - 10) / 10)],
+    allowVictoryByAlternateValues: true,// true, //yet to be implemented
+    alternateVictoryCheckForX: [...MM.range(-200, 200).map(x => x / 10)],
     alternateVictoryTolerance: 0.02,
     randomLevelData: null,
     labelPoints: true,

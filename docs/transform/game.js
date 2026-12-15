@@ -252,12 +252,22 @@ class Game extends GameCore {
                     if (byParam || !stgs.allowVictoryByAlternateValues) return byParam
                     const blue = game.plt.pltMore[2].func
                     const tgt = game.plt.pltMore[0].func
-                    const xs = stgs.alternateVictoryCheckForX
+                    const xs =
+                        // stgs.randomType = "Trig" ?
+                        // [...MM.range(-30, 30).map(x => x / 10)] //check closer for trig
+                        // :
+                        stgs.alternateVictoryCheckForX
                     const alternate = xs.every(x =>
-                        !Number.isFinite(blue(x)) || !Number.isFinite(tgt(x)) ||
-                        Math.abs(blue(x) - tgt(x)) < stgs.alternateVictoryTolerance
+                        (!Number.isFinite(blue(x)) && !Number.isFinite(tgt(x))) || //both undef OR
+                        (
+                            Number.isFinite(blue(x)) && Number.isFinite(tgt(x)) && //both def and close
+                            (Math.abs(blue(x) - tgt(x)) < stgs.alternateVictoryTolerance)
+                        )
                     )
-                    if (alternate) console.log("victory by alternate method")
+                    if (alternate) {
+                        console.log("victory by alternate method, validated by:")
+                        console.log(xs.map(x => [blue(x), tgt(x)]))
+                    }
                     return alternate
 
                 }
@@ -858,7 +868,8 @@ class Game extends GameCore {
                 let maker
                 if (typeRadio.selected.txt == "Any") {
                     maker = MM.choice([
-                        makeRandomSquiggly, makeRandomSquiggly, makeRandomPoly, makeRandomPoly, makeRandomTrig
+                        makeRandomSquiggly, makeRandomSquiggly, makeRandomPoly, makeRandomPoly,
+                        // makeRandomTrig
                     ])
                 } else {
                     maker = levelMakers[typeRadio.selected.txt]
@@ -993,7 +1004,7 @@ class Game extends GameCore {
             rBG.rightat(rButs.at(-1).right)
             const rTypes = rBG.splitCol(1.5, 1, 1, 1, 1).map(Button.fromRect)
             rTypes[0].transparent = true
-            rTypes.forEach((x, i) => x.txt = ["Type:", "Squiggly", "Poly", "Trig", "Any"][i])
+            rTypes.forEach((x, i) => x.txt = ["Type:", "Squiggly", "Poly", "Any", "Any"][i])
             rTypes.forEach(x => x.interactable = stgs.canChangeRandomType)
 
 
