@@ -63,10 +63,18 @@ const draw = (a) => {
     ctx.fill()
 }
 
-const move = (a, dt) => {
-    a.on_move?.(dt)
-    a.x += a.vx * dt
-    a.y += a.vy * dt
+const move = (obj, dt) => {
+    obj.x += obj.vx * dt
+    obj.y += obj.vy * dt
+
+    if (obj.ax !== undefined && obj.ay !== undefined) {
+        obj.x += 0.5 * obj.ax * (dt) ** 2
+        obj.y += 0.5 * obj.ay * (dt) ** 2
+        obj.vx += obj.ax * dt
+        obj.vy += obj.ay * dt
+    }
+
+    obj.on_move?.(dt)
 }
 
 
@@ -92,11 +100,11 @@ const inputs = () => {
 
 
     // if (mouseHeld) {
-    shoot()
+    // shoot()
     // }
 
-    if (keysHeld["1"]) { shotgun() }
-    if (keysHeld["2"]) { explode() }
+    // if (keysHeld["1"]) { shotgun() }
+    // if (keysHeld["2"]) { explode() }
 
 }
 const particles = new Set()
@@ -164,6 +172,7 @@ const bullets = new Set()
 let BULLET_SIZE = 3
 const createBullet = () => {
     const { x, y, b } = whereToAim()
+
     const bullet = {
         x: player.x,
         y: player.y,
@@ -246,12 +255,47 @@ const logic = (dt) => {
         // if (checkCollision(e, player)) {
         //     takeDamage(e)
         // }
+    });
+    [...enemies].forEach((e1, i) => {
+        [...enemies].forEach((e2, j) => {
+            if (i >= j) return
+            if (checkCollision(e1, e2)) {
+                // console.log("coolided: ", e1, e2)
+                const distX = e2.x - e1.x
+                const distY = e2.y - e1.y
+                const lenDist = Math.hypot(distX, distY)
+                const distUnitX = distX / lenDist
+                const distUnitY = distY / lenDist
+                const dot1 = dot([e1.vx, e1.vy], [distUnitX, distUnitY])
+                const u1X = dot1 * distUnitX
+                const u1Y = dot1 * distUnitY
+                const dot2 = dot([e2.vx, e2.vy], [distUnitX, distUnitY])
+                const u2X = dot2 * distUnitX
+                const u2Y = dot2 * distUnitY
+                e1.vx = e1.vx - u1X + u2X
+                e1.vy = e1.vy - u1Y + u2Y
+                e2.vx = e2.vx - u2X + u1X
+                e2.vy = e2.vy - u2Y + u1Y
+
+
+
+                while (checkCollision(e1, e2)) {
+                    move(e1, 0.0001)
+                    move(e2, 0.0001)
+                }
+
+                e1.vx *= 0.9
+                e1.vy *= 0.9
+                e2.vx *= 0.9
+                e2.vy *= 0.9
+            }
+        })
     })
     enemies.forEach(bounceOnBounds)
     bullets.forEach(lazyRemoveOnBouds)
 
 }
-
+const dot = ([a, b], [x, y]) => { return a * x + b * y }
 let lives = 500
 const takeDamage = (enemy) => {
     lives -= 1
@@ -292,12 +336,12 @@ const graphics = () => {
     particles.forEach(draw)
     enemies.forEach(draw)
     bullets.forEach(draw)
-    draw(player)
+    // draw(player)
     ctx.fillStyle = "black"
     ctx.textBaseline = "top"
     ctx.font = "24px Times"
-    ctx.fillText("Lives: " + lives, 0, 0)
-    ctx.fillText("Hits: " + (1_000_000 - bob.hp), 0, 24)
+    // ctx.fillText("Lives: " + lives, 0, 0)
+    // ctx.fillText("Hits: " + (1_000_000 - bob.hp), 0, 24)
 }
 
 
@@ -361,7 +405,9 @@ const makeEnemy = () => {
         vx: Math.random() - 0.5,
         vy: Math.random() - 0.5,
         color: "red",
-        hp: 3
+        hp: 3,
+        ax: 0,
+        ay: 0
     }
     if (Math.random() < 0.5) {
         bob.x = 0
@@ -430,16 +476,19 @@ const makeBulletEnemy = (x, y) => {
     bully.on_bounce = () => { enemies.delete(bully) }
 }
 
-const bob = makeEnemy()
-bob.hp = 1_000_000
-bob.radius = 5
+// const bob = makeEnemy()
+// bob.hp = 1_000_000
+// bob.radius = 5
+
+for (let i = 0; i < 10; i++) makeEnemy();
+[...enemies].forEach((x, i) => x.color = `hsl(${360 * i / enemies.size | 0} 50% 50%)`)
 
 //gameloop
 let lastLoop = time()
 const gameloop = () => {
     const dt = time() - lastLoop
     inputs()
-    logic(dt / 5)
+    logic(dt)
     graphics()
     lastLoop = time()
     if (lives > 0) {
