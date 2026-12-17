@@ -11,7 +11,7 @@
     <ul id="alevelslist"></ul>
     <b>Games and puzzles</b>
     <ul id="gameslist"></ul>
-    <b>Leaderboard games</b>
+    <b id="bgb">Leaderboard games</b>
     <ul id="biggameslist"></ul>
 
 
@@ -63,10 +63,11 @@
         for ([path, name, txt] of Object.values(alevels)) {
             addToList(path, name, txt, "alevelslist")
         }
-        for ([path, name, txt] of Object.values(biggames)) {
-            addToList(path, name, txt, "biggameslist")
-        }
-
+        if (location.search.includes("all") | location.search.includes("full")) {
+            for ([path, name, txt] of Object.values(biggames)) {
+                addToList(path, name, txt, "biggameslist")
+            }
+        } else (document.getElementById("bgb").style.display = "none")
         //document.body.insertAdjacentHTML("beforeend", "this is how lol")
 
     }
