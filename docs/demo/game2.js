@@ -2,7 +2,7 @@
 var univ = {
     isOnline: false, //server is offline!
     PORT: 80,
-    framerateUnlocked: false,
+    framerateUnlocked: true,
     dtUpperLimit: 1000 / 15,//1000 / 30,
     denybuttons: false,
     showFramerate: true,
@@ -430,46 +430,40 @@ class Game extends GameCore {
 
         //rays
         const rays = []
-        /*
         const floorsStr = new Set(
             [[0, 0], [0, 1], [1, 0], [1, 1]]
                 .map(v => [v[0] + x, v[1] + y])
                 .map(v => v.map(Math.floor).join(","))
         )
-                */
         for (let k = 0; k < rayCount; k++) {
             const r = rays[k] = Game._raycast(grid, x, y, anglesToCast[k])
             if (!r.hit) continue
-            /*
             if (gridFloors) {
                 r.vIndicesList.concat(r.hIndicesList).forEach(k => {
                     floorsStr.add(k.join(","))
                 })
             }
-            */
         }
-        /*
-                //floors
-                if (gridFloors) { // still not working
-                    floorsStr.forEach(str => {
-                        const [j, i] = str.split(",").map(Number)
-                        const color = gridFloors[j]?.[i]
-                        if (color) {
-                            const corners = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]]
-                            const pixels = corners.map(k => camera.project(k[0], k[1], 0,
-                                // { allowSpecialCase: true }
-                            ))
-                            if (pixels.every(x => x)) {
-                                ctx.beginPath()
-                                ctx.moveTo(pixels[3].screenX, pixels[3].screenY)
-                                ctx.fillStyle = color
-                                pixels.forEach(k => ctx.lineTo(k.screenX, k.screenY))
-                                ctx.fill()
-                            }
-                        }
-                    })
+        //floors
+        if (gridFloors) { // still not working
+            floorsStr.forEach(str => {
+                const [j, i] = str.split(",").map(Number)
+                const color = gridFloors[j]?.[i]
+                if (color) {
+                    const corners = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]]
+                    const pixels = corners.map(k => camera.project(k[0], k[1], 0,
+                        // { allowSpecialCase: true }
+                    ))
+                    if (pixels.every(x => x)) {
+                        ctx.beginPath()
+                        ctx.moveTo(pixels[3].screenX, pixels[3].screenY)
+                        ctx.fillStyle = color
+                        pixels.forEach(k => ctx.lineTo(k.screenX, k.screenY))
+                        ctx.fill()
+                    }
                 }
-        */
+            })
+        }
         //walls
         for (let k = 0; k < rayCount; k++) {
             const r = rays[k]
