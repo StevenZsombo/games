@@ -522,21 +522,17 @@ class Camera {
     unproject = this.unprojectPlanar
 
     //#region rcGL
-    static _rcGL(ctx, grid, camera, {
+    static _rcGL(gl, ctx, grid, camera, {
         PIXELPERSTRIPE = 1,
-        hColor = "green", vColor = "darkgreen",
-        collectRaycastResults = false,
         gridBases = null, //number grid, default 0
         gridHeights = null, //number grid, default 1
-        gridColors = null, //[vert,hori] grid, default [vColor,hColor]
         gridImages = null, //Image or [vertImage,horiImage]
+        gridImageIDs = null, //ID that's offset of the images stored 
         gridFloors = null, //color grid (no images for now, this is neat enough)
-        alwaysDrawColorsEvenIfImage = false,
-        floorColor = "lightgray",
-        skyColor = "lightblue",
     } = {}) {
         const {
-            x, y, angle, screenW, screenH,
+            x, y, angle, screenW,
+            screenH,
             FOV_DEGREES, pitch,
             FOV_RADIANS, horizon,
         } = camera
@@ -547,57 +543,9 @@ class Camera {
             // -FOV_RADIANS / 2 + (i / (rayCount - 1) * FOV_RADIANS)) //was not evenly spaced
             camera.unproject(i * stripe + stripe / 2))
         const anglesToCast = diffRadians.map(x => x + angle)
-        const colorDefaults = [vColor, hColor]
-        ctx.fillStyle = floorColor
-        ctx.fillRect(0, 0, screenW, screenH)
-        ctx.fillStyle = skyColor
-        ctx.fillRect(0, 0, screenW, horizon)
-
-        //rays
         const rays = []
-        const floorsStr = new Set()
-        /*
-        new Set(
-        [[0, 0], [0, 1], [1, 0], [1, 1]]
-            .map(v => [v[0] + x, v[1] + y])
-            .map(v => v.map(Math.floor).join(","))
-    )
-    */
         for (let k = 0; k < rayCount; k++) {
             const r = rays[k] = Game._raycast(grid, x, y, anglesToCast[k])
-            if (!r.hit) continue
-            if (gridFloors) {
-                // r.indicesList
-                (r.indicesList)
-                    // .slice(0, -1)
-                    .forEach(k => {
-                        floorsStr.add(k.join(","))
-                    })
-            }
-        }
-        //floors
-        if (gridFloors) { // overculling
-            floorsStr.forEach(str => {
-                const [j, i] = str.split(",").map(Number)
-                const color = gridFloors[j]?.[i]
-                if (color) {
-                    const corners = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]]
-                    const pixels = corners.map(k => camera.project(k[0], k[1], 0,
-                        // { allowSpecialCase: true }
-                    ))
-                    if (pixels.every(x => x)) {
-                        ctx.beginPath()
-                        ctx.moveTo(pixels[3].screenX, pixels[3].screenY)
-                        ctx.fillStyle = color
-                        pixels.forEach(k => ctx.lineTo(k.screenX, k.screenY))
-                        ctx.fill()
-                    }
-                }
-            })
-        }
-        //walls
-        for (let k = 0; k < rayCount; k++) {
-            const r = rays[k]
             if (!r) continue
             const i = r.lastIndex[0]
             const j = r.lastIndex[1]
@@ -607,61 +555,18 @@ class Camera {
             const bot = camera.project(r.pos[0], r.pos[1], cellBase)
             if (!top || !bot) continue
             const perp = top.perp
-            let img = gridImages?.[j]?.[i]
-            const rectToDrawXYWH = [
-                stripe * k, //should equal top.screenX anyways
-                // top.screenX,
-                top.screenY,
-                stripe,
-                bot.screenY - top.screenY
-            ]
-            if (alwaysDrawColorsEvenIfImage || !img) {
-                ctx.fillStyle = (gridColors ? gridColors[j][i] : colorDefaults)[+r.isHorizontal]
-                ctx.fillRect(...rectToDrawXYWH)
-            }
-            if (img) {
-                if (Array.isArray(img)) img = img[+r.isHorizontal]
-                const sourceXgrid = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
-                let sourceX = (r.flipped ? 1 - sourceXgrid : sourceXgrid) * img.width
-                //can't exceed the texture or there will be seams
-                if (sourceX + stripe > img.width) sourceX = img.width - stripe
-                ctx.drawImage(
-                    img,
-                    sourceX,
-                    0,
-                    img.width / rayCount,
-                    img.height,
-                    ...rectToDrawXYWH
-                )
-            }
-            //floors bleed below //awful performance
-            /*
-            if (gridFloors) {
-                let floorsFound = 0
-                let EPSILON = 0
-                const y0 = 1 + bot.screenY | 0
-                for (let j = y0; j < screenH; j += stripe) {
-                    const where = camera.worldAt(stripe * k, j, 0)
-                    where.x = Math.floor(where.x - EPSILON)
-                    where.y = Math.floor(where.y - EPSILON)
-                    if (!where) continue
-                    const color = gridFloors[where.y]?.[where.x]
-                    if (!color) continue
-                    ctx.fillStyle = color
-                    ctx.fillRect(stripe * k, j, stripe, stripe)
-                    floorsFound++
-                }
-                window.fff = floorsFound
-            }
-                */
+            //if (Array.isArray(img)) img = img[+r.isHorizontal]
+            const sourceXgrid = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
+            r.t_u = r.flipped ? 1 - sourceXgrid : sourceXgrid
             r.x = stripe * k
             r.k = k
             r.perp = perp
-            collectRaycastResults && collected.push(r)
-            r.x = stripe * k
-            r.k = k
-            r.perp = perp
-            collectRaycastResults && collected.push(r)
+            r.top = top.screenY | 0 + 1
+            r.bot = bot.screenY | 0
+            r.imgID = gridImageIDs[j]?.[i] || 0
+            r.atlasX = r.t_u + r.imgID
+            collected.push(r)
+
         }
 
         return {
@@ -673,125 +578,7 @@ class Camera {
 
 
     //#endregion
-    //#region _raycastView
-    /**@param {Camera} camera @param {CanvasRenderingContext2D} ctx  */
-    static _raycastView(ctx, grid, camera, {
-        PIXELPERSTRIPE = 1,
-        hColor = "green", vColor = "darkgreen",
-        collectRaycastResults = false,
-        gridBases = null, //number grid, default 0
-        gridHeights = null, //number grid, default 1
-        gridColors = null, //[vert,hori] grid, default [vColor,hColor]
-        gridImages = null, //Image or [vertImage,horiImage]
-        gridFloors = null, //color grid (no images for now, this is neat enough)
-        alwaysDrawColorsEvenIfImage = false,
-        floorColor = "lightgray",
-        skyColor = "lightblue",
-    } = {}) {
-        const {
-            x, y, angle, screenW, screenH,
-            FOV_DEGREES, pitch,
-            FOV_RADIANS, horizon,
-        } = camera
-        const stripe = PIXELPERSTRIPE
-        const collected = []
-        const rayCount = (screenW / PIXELPERSTRIPE) | 0
-        const diffRadians = Array.from({ length: rayCount }, (_, i) =>
-            // -FOV_RADIANS / 2 + (i / (rayCount - 1) * FOV_RADIANS)) //was not evenly spaced
-            camera.unproject(i * stripe + stripe / 2))
-        const anglesToCast = diffRadians.map(x => x + angle)
-        const colorDefaults = [vColor, hColor]
-        ctx.fillStyle = floorColor
-        ctx.fillRect(0, 0, screenW, screenH)
-        ctx.fillStyle = skyColor
-        ctx.fillRect(0, 0, screenW, horizon)
 
-        //rays
-        const rays = []
-        const floorsStr = new Set(
-            [[0, 0], [0, 1], [1, 0], [1, 1]]
-                .map(v => [v[0] + x, v[1] + y])
-                .map(v => v.map(Math.floor).join(","))
-        )
-        for (let k = 0; k < rayCount; k++) {
-            const r = rays[k] = Game._raycast(grid, x, y, anglesToCast[k])
-            if (!r.hit) continue
-            if (gridFloors) {
-                r.vIndicesList.concat(r.hIndicesList).forEach(k => {
-                    floorsStr.add(k.join(","))
-                })
-            }
-        }
-        /*
-        //floors
-        if (gridFloors) { // still not working
-            floorsStr.forEach(str => {
-                const [j, i] = str.split(",").map(Number)
-                const color = gridFloors[j]?.[i]
-                if (color) {
-                    const corners = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]]
-                    const pixels = corners.map(k => camera.project(k[0], k[1], 0,
-                        // { allowSpecialCase: true }
-                    ))
-                    if (pixels.every(x => x)) {
-                        ctx.beginPath()
-                        ctx.moveTo(pixels[3].screenX, pixels[3].screenY)
-                        ctx.fillStyle = color
-                        pixels.forEach(k => ctx.lineTo(k.screenX, k.screenY))
-                        ctx.fill()
-                    }
-                }
-            })
-        }
-        */
-        //walls
-        for (let k = 0; k < rayCount; k++) {
-            const r = rays[k]
-            if (!r) continue
-            const i = r.lastIndex[0]
-            const j = r.lastIndex[1]
-            let cellHeight = gridHeights ? gridHeights[j][i] : 1
-            let cellBase = gridBases ? gridBases[j][i] : 0
-            const top = camera.project(r.pos[0], r.pos[1], cellHeight)
-            const bot = camera.project(r.pos[0], r.pos[1], cellBase)
-            if (!top || !bot) continue
-            const perp = top.perp
-            let img = gridImages?.[j]?.[i]
-            const rectToDrawXYWH = [
-                stripe * k, //should equal top.screenX anyways
-                // top.screenX,
-                top.screenY,
-                stripe,
-                bot.screenY - top.screenY
-            ]
-            if (alwaysDrawColorsEvenIfImage || !img) {
-                ctx.fillStyle = (gridColors ? gridColors[j][i] : colorDefaults)[+r.isHorizontal]
-                ctx.fillRect(...rectToDrawXYWH)
-            }
-            if (img) {
-                if (Array.isArray(img)) img = img[+r.isHorizontal]
-                const sourceXgrid = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
-                let sourceX = (r.flipped ? 1 - sourceXgrid : sourceXgrid) * img.width
-                //can't exceed the texture or there will be seams
-                if (sourceX + stripe > img.width) sourceX = img.width - stripe
-                ctx.drawImage(
-                    img,
-                    sourceX,
-                    0,
-                    img.width / rayCount,
-                    img.height,
-                    ...rectToDrawXYWH
-                )
-            }
-
-        }
-
-        return {
-            collected, anglesToCast, rayCount, stripe, diffRadians,
-            // floorsDrawn: floorsStr.size
-        }
-    }
-    //#endregion
 
     //#region _raycast
     static _raycast(grid, x, y, angle, { limit = 200 } = {}) {

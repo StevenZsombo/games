@@ -78,7 +78,14 @@ class Game extends GameCore {
             this.gridColors = this.grid.map((x, i) => x.map((_, j) =>
                 [`hsl(${this.gridHues[j][i]} 50% 30%)`, `hsl(${this.gridHues[j][i]} 50% 40%)`]))
             this.gridImages = this.grid.map(x => x.map(_ => null))
-            this.gridFloors = this.grid.map(x => x.map(y => MM.randomColor()))
+            this.gridImageIDs = this.grid.map(x => x.map(_ => null))
+            this.gridFloorsRGB = this.grid.map(x => x.map(_ =>
+                [MM.randomInt(100, 220), MM.randomInt(100, 220), MM.randomInt(100, 220)]
+            ))
+            this.gridFloorsGL =
+                new Float32Array(this.gridFloorsRGB.flat().flatMap(x => [...(x.map(k => k / 255)), 1]))
+            this.gridFloors = this.gridFloorsRGB.map(x => x.map(y => `rgb(${y[0]}, ${y[1]}, ${y[2]})`))
+
         }
         this.refreshHue = (j, i) => {
             this.gridColors[j][i] =
@@ -158,7 +165,7 @@ class Game extends GameCore {
         this.add_drawable(this.viewer.screenRect)
         this.add_drawable(this.viewer)
         this.initRaycast()
-        this.viewer.add_drawable({ draw: ctx => this.raycastView(ctx) })
+        this.viewer.add_drawable({ draw: ctx => this.raycastView(ctx) }, 0)
         this.viewer.add_drawable({ //crosshair
             draw: ctx => dot(ctx, this.viewer.worldRect.cx, this.viewer.worldRect.cy,
                 "black", 5
@@ -246,9 +253,103 @@ class Game extends GameCore {
 
         await this.initSprites()
         await this.initTextures()
+        await this.initGL()
     }
     //#endregion
     initRaycast() {
+
+    }
+
+    async initGL() {
+        const AA = true
+        const sm = new ShaderManager(this.settings.viewWidth, this.settings.viewHeight, AA)
+        const gl = this.gl = sm.gl
+        sm.eraseOnRun = false
+
+        const floorColors = sm.createTexture(this.settings.mapCols, this.settings.mapRows, "float")
+        floorColors.write(this.gridFloorsGL)
+        const DDA = sm.createTexture(
+            this.settings.viewWidth / this.settings.PIXELPERSTRIPE | 0
+        )
+
+        const cam = this.player
+        const prog = sm.linkQuad(undefined, `
+            precision mediump float;
+            uniform sampler2D uFC;
+            uniform sampler2D uDDA;
+            uniform sampler2D uWall;
+            out vec4 color;
+            uniform vec3 campos;
+            uniform float camangle;
+            uniform float camsw;
+            uniform float camsh;
+            uniform float campitch;
+            uniform float camrad;
+
+            vec2 worldAt(float x, float y, float z){
+                float focal = (camsw / 2.0) / tan(camrad / 2.0);
+                float horizon = camsh / 2.0 + campitch;
+                float diff = atan((x - camsw / 2.0) / focal);
+                float perp = (campos.z - z) * (camsh) / (y - horizon);
+                if (perp <= 0.0) return vec2(0,0);
+                float a = camangle;
+                float t = tan(diff);
+                return vec2(campos.xy + perp * vec2(cos(a)-t*sin(a), sin(a)+t*cos(a)));
+            }
+            void main(){
+                vec2 co = gl_FragCoord.xy;
+                co.y = camsh - co.y; //flip it!
+                vec4 rrr = texelFetch(uDDA, ivec2(co.x,0),0);
+                if (co.y < rrr.x){
+                    color = vec4(.0,.0,.0,.0);
+                    return;
+                }
+                if (co.y < rrr.y){ //wall here
+                    color = vec4(0.0,0.0,1.0,1.0);
+                    color = texture(uWall, vec2(rrr.z, (co.y-rrr.y)/(rrr.x-rrr.y)));
+                    return;
+                }
+                vec2 wa = worldAt(co.x,co.y,0.0);
+                color = texelFetch(uFC, ivec2(wa),0);
+            }
+
+            `, {
+            names: ["uFC", "uDDA", "uWall"],
+            uniforms: {
+                campos: (gl, l) => gl.uniform3f(l, cam.x, cam.y, cam.z),
+                camangle: (gl, l) => gl.uniform1f(l, cam.angle,),
+                camsw: (gl, l) => gl.uniform1f(l, cam.screenW),
+                camsh: (gl, l) => gl.uniform1f(l, cam.screenH),
+                campitch: (gl, l) => gl.uniform1f(l, cam.pitch),
+                camrad: (gl, l) => gl.uniform1f(l, cam.FOV_RADIANS),
+            }
+        }
+        )
+        console.log(this.wallTexture)
+        let wallGL = sm.createTextureFromImage(this.wallTexture[0])
+        wallGL.isActive = true
+
+        const execute = (ctx) => {
+            this.rcRESULT &&
+                DDA.write(new Float32Array(
+                    this.rcRESULT.collected.flatMap(r => [r.top, r.bot, r.atlasX, 0])
+                ))
+            prog.run([floorColors, DDA, wallGL])
+            ctx.drawImage(sm.canvas, 0, 0)
+        }
+        this.glDrawable = {
+            draw: execute.bind(this),
+        }
+        console.log("gl mode on")
+        this.keyboarder.on_keyupDict["p"] = async () => {
+            const old = wallGL
+            wallGL = sm.createTextureFromImage(await cropper.filePicker())
+            old.destroy()
+        }
+        this.viewer.add_drawable(this.glDrawable, 4)
+        this.settings.floorColor = null
+
+
 
     }
 
@@ -289,6 +390,7 @@ class Game extends GameCore {
         }
         this.wallTexture = out
         this.gridImages.forEach(x => x.fill(this.wallTexture))
+        this.gridImageIDs.forEach(x => x.fill(0))
     }
 
     async initSprites() {
@@ -408,7 +510,7 @@ class Game extends GameCore {
     }
 
     raycastView(ctx) {
-        const res = Game._raycastView(ctx, this.grid, this.player,
+        const res = Game._raycastView(this.gl, ctx, this.grid, this.player,
             {
                 PIXELPERSTRIPE: this.settings.PIXELPERSTRIPE,
                 collectRaycastResults: true,
@@ -418,6 +520,7 @@ class Game extends GameCore {
                 gridColors: this.gridColors,
                 gridHeights: this.gridHeights,
                 gridImages: this.gridImages,
+                gridImageIDs: this.gridImageIDs,
                 skyColor: this.settings.skyColor,
                 floorColor: this.settings.floorColor,
                 gridFloors: this.gridFloors
