@@ -83,7 +83,7 @@ class Game extends GameCore {
                 [MM.randomInt(100, 220), MM.randomInt(100, 220), MM.randomInt(100, 220)]
             ))
             this.gridFloorsGL =
-                new Float32Array(this.gridFloorsRGB.flat().flatMap(x => [...(x.map(k => k / 255)), 1]))
+                new Float32Array(this.gridFloorsRGB.flat().flatMap(x => [...(x.map(k => k / 255)), -1]))
             this.gridFloors = this.gridFloorsRGB.map(x => x.map(y => `rgb(${y[0]}, ${y[1]}, ${y[2]})`))
 
         }
@@ -300,17 +300,20 @@ class Game extends GameCore {
                 vec2 co = gl_FragCoord.xy;
                 co.y = camsh - co.y; //flip it!
                 vec4 rrr = texelFetch(uDDA, ivec2(co.x,0),0);
-                if (co.y < rrr.x){
+                if (co.y < rrr.x){ //ceiling
                     color = vec4(.0,.0,.0,.0);
                     return;
                 }
-                if (co.y < rrr.y){ //wall here
+                if (co.y < rrr.y){ //wall
                     color = vec4(0.0,0.0,1.0,1.0);
                     color = texture(uWall, vec2(rrr.z, (co.y-rrr.y)/(rrr.x-rrr.y)));
                     return;
                 }
+                // floor
                 vec2 wa = worldAt(co.x,co.y,0.0);
                 color = texelFetch(uFC, ivec2(wa),0);
+                color = color * color * color * color;
+                color.w = 1.0;
             }
 
             `, {
