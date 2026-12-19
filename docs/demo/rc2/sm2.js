@@ -556,13 +556,14 @@ class Camera {
             if (gridFloors) {
                 // r.indicesList
                 (r.indicesList)
+                    .slice(0, -1)
                     .forEach(k => {
                         floorsStr.add(k.join(","))
                     })
             }
         }
         //floors
-        if (false && gridFloors) { // still not working
+        if (gridFloors) { // still not working
             floorsStr.forEach(str => {
                 const [j, i] = str.split(",").map(Number)
                 const color = gridFloors[j]?.[i]
