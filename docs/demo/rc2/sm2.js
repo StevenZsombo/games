@@ -506,6 +506,19 @@ class Camera {
         const focal = (this.screenW / 2) / Math.tan(this.FOV_DEGREES * ONEDEG / 2)
         return Math.atan((screenX - this.screenW / 2) / focal)
     }
+    worldAt(screenX, screenY, pZ = 0) {
+        const focal = (this.screenW / 2) / Math.tan(this.FOV_DEGREES * ONEDEG / 2)
+        const horizon = this.screenH / 2 + this.pitch
+        const diff = Math.atan((screenX - this.screenW / 2) / focal)
+        const perp = (this.z - pZ) * this.screenH / (screenY - horizon)
+        if (!(perp > 0)) return null
+        const a = this.angle
+        const t = Math.tan(diff)
+        return {
+            x: this.x + perp * (Math.cos(a) - t * Math.sin(a)),
+            y: this.y + perp * (Math.sin(a) + t * Math.cos(a)),
+        }
+    }
     unproject = this.unprojectPlanar
 
     //#region rcGL
@@ -556,14 +569,14 @@ class Camera {
             if (gridFloors) {
                 // r.indicesList
                 (r.indicesList)
-                    .slice(0, -1)
+                    // .slice(0, -1)
                     .forEach(k => {
                         floorsStr.add(k.join(","))
                     })
             }
         }
         //floors
-        if (gridFloors) { // still not working
+        if (gridFloors) { // overculling
             floorsStr.forEach(str => {
                 const [j, i] = str.split(",").map(Number)
                 const color = gridFloors[j]?.[i]
@@ -621,7 +634,30 @@ class Camera {
                     ...rectToDrawXYWH
                 )
             }
-
+            //floors bleed below //awful performance
+            /*
+            if (gridFloors) {
+                let floorsFound = 0
+                let EPSILON = 0
+                const y0 = 1 + bot.screenY | 0
+                for (let j = y0; j < screenH; j += stripe) {
+                    const where = camera.worldAt(stripe * k, j, 0)
+                    where.x = Math.floor(where.x - EPSILON)
+                    where.y = Math.floor(where.y - EPSILON)
+                    if (!where) continue
+                    const color = gridFloors[where.y]?.[where.x]
+                    if (!color) continue
+                    ctx.fillStyle = color
+                    ctx.fillRect(stripe * k, j, stripe, stripe)
+                    floorsFound++
+                }
+                window.fff = floorsFound
+            }
+                */
+            r.x = stripe * k
+            r.k = k
+            r.perp = perp
+            collectRaycastResults && collected.push(r)
             r.x = stripe * k
             r.k = k
             r.perp = perp
@@ -686,6 +722,7 @@ class Camera {
                 })
             }
         }
+        /*
         //floors
         if (gridFloors) { // still not working
             floorsStr.forEach(str => {
@@ -706,6 +743,7 @@ class Camera {
                 }
             })
         }
+        */
         //walls
         for (let k = 0; k < rayCount; k++) {
             const r = rays[k]
@@ -746,10 +784,6 @@ class Camera {
                 )
             }
 
-            r.x = stripe * k
-            r.k = k
-            r.perp = perp
-            collectRaycastResults && collected.push(r)
         }
 
         return {
