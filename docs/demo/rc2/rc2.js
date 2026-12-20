@@ -42,14 +42,19 @@ class Game extends GameCore {
         playerTurnSpeed: 2.5 / 1000,
         mouseTurnSpeed: 2 / 1000,
         mousePitchSpeed: 1,
+        pitchClampFactor: .8, //better not go above .8
         horizontalColor: "hsl(120 60% 30%)",
         verticalColor: "hsl(120 60% 40%)",
+        darkenFactor: 0.95,
         floorColor: "gray",
         skyColor: "lightblue",
         tankControls: true,
         minimapFollowsPlayer: true,
         guidance: "Edit this JSON then Ctrl+Enter",
         wallTextureSize: 64,
+        crosshairDot: false,
+        crosshairCross: true,
+
 
     }
 
@@ -172,9 +177,23 @@ class Game extends GameCore {
         this.initRaycast()
         this.viewer.add_drawable({ draw: ctx => this.raycastView(ctx) }, 0)
         this.viewer.add_drawable({ //crosshair
-            draw: ctx => dot(ctx, this.viewer.worldRect.cx, this.viewer.worldRect.cy,
-                "black", 5
-            )
+            draw: ctx => {
+                if (this.settings.crosshairDot)
+                    dot(ctx, this.viewer.worldRect.cx, this.viewer.worldRect.cy,
+                        "black", 5
+                    )
+                if (!this.settings.crosshairCross) return
+                ctx.fillStyle = "black"
+                const { cx, cy } = this.viewer.worldRect
+                const chhW = 2
+                const chhH = 10
+                ctx.fillRect(cx - chhW, cy - 2 * chhH, chhW * 2, chhH)
+                ctx.fillRect(cx - chhW, cy + chhH, chhW * 2, chhH)
+                ctx.fillRect(cx - 2 * chhH, cy - chhW, chhH, chhW * 2,)
+                ctx.fillRect(cx + chhH, cy - chhW, chhH, chhW * 2,)
+
+
+            }
         }, 8)
         this.viewer.screenRect.rightat(this.WIDTH)
         const sr = this.viewer.screenRect
@@ -197,7 +216,7 @@ class Game extends GameCore {
             if (document.pointerLockElement !== this.canvas) return
             this.player.angle += e.movementX * this.settings.mouseTurnSpeed
             this.player.pitch -= e.movementY * this.settings.mousePitchSpeed
-            const clampFactor = .8
+            const clampFactor = this.settings.pitchClampFactor
             this.player.pitch = MM.clamp(this.player.pitch,
                 -this.viewer.screenRect.height * clampFactor,
                 this.viewer.screenRect.height * clampFactor
@@ -326,6 +345,7 @@ class Game extends GameCore {
                             0,
                             (co.y-rrr.y)/(rrr.x-rrr.y) * ${this.settings.wallTextureSize}.0
                             ),0);
+                    color.rgb *= rrr.w; //darken
                     return;
                 }
                 // floor
@@ -355,7 +375,7 @@ class Game extends GameCore {
         const execute = (ctx) => {
             this.rcRESULT &&
                 DDA.write(new Float32Array(
-                    this.rcRESULT.collected.flatMap(r => [r.top, r.bot, r.atlasX, 0.0])
+                    this.rcRESULT.collected.flatMap(r => [r.top, r.bot, r.atlasX, r.isHorizontal ? 1 : this.settings.darkenFactor])
                 ))
             prog.run([floorColors, DDA, wallGL])
             ctx.drawImage(sm.canvas, 0, 0)

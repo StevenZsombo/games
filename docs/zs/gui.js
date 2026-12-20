@@ -151,15 +151,24 @@ class Keyboarder {
 				e.stopPropagation()
 			}
 		}
+		const blur = () => { //defunct?
+			Object.keys(this.held).forEach(k => this.held[k] = false)
+			Object.keys(this.heldLower).forEach(k => this.heldLower[k] = false)
+			Object.keys(this.pressed).forEach(k => this.pressed[k] = false)
+		}
 
 		document.addEventListener('keydown', keydown)
 		document.addEventListener('keyup', keyup)
 		document.addEventListener('copy', copy)
 		document.addEventListener('paste', paste)
+		// document.addEventListener('blur', blur) //none of this works somehow?
+		// document.addEventListener('focusout', blur)
 		documentHandlers.keydown = keydown
 		documentHandlers.keyup = keyup
 		documentHandlers.copy = copy
 		documentHandlers.paste = paste
+		// documentHandlers.blur = blur
+		// documentHandlers.focusout = blur
 		window.addEventListener('beforeinput', beforeinput) //{capture:true} omitted for now - removing it would require the same call...
 		windowHandlers.beforeinput = beforeinput
 	}
