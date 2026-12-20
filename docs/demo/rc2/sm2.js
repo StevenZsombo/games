@@ -565,6 +565,7 @@ class Camera {
             r.top = top.screenY | 0 + 1
             r.bot = bot.screenY | 0
             r.imgID = gridImageIDs[j]?.[i] || 0
+            r.atlasX = r.t_u * wallTextureSize + r.imgID
             collected.push(r)
 
         }

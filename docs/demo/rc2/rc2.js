@@ -81,7 +81,8 @@ class Game extends GameCore {
             this.gridColors = this.grid.map((x, i) => x.map((_, j) =>
                 [`hsl(${this.gridHues[j][i]} 50% 30%)`, `hsl(${this.gridHues[j][i]} 50% 40%)`]))
             this.gridImages = this.grid.map(x => x.map(_ => null))
-            this.imgIDbank = [0, 1, 2, 3].flatMap((x, _, a) => a.map((y, _) => x * this.settings.wallTextureSize + y * 256))
+            this.imgIDbank = [0, 1, 2, 3]
+                .flatMap((x, _, a) => a.map((y, _) => x * this.settings.wallTextureSize + y * 256))
             this.gridImageIDs = this.grid.map((x, j) => x.map((_, i) => this.imgIDbank[MM.randomInt(0, 15)]))
             this.gridFloorsRGB = this.grid.map(x => x.map(_ =>
                 [MM.randomInt(100, 220), MM.randomInt(100, 220), MM.randomInt(100, 220)]
@@ -278,7 +279,7 @@ class Game extends GameCore {
 
         const cam = this.player
         const prog = sm.linkQuad(undefined, `
-            precision mediump float;
+            precision highp float;
             uniform sampler2D uFC;
             uniform sampler2D uDDA;
             uniform sampler2D uAtlas;
@@ -312,16 +313,17 @@ class Game extends GameCore {
                     return;
                 }
                 if (co.y < rrr.y){ //wall
-                    float atlasWidth = ${this.atlas.width}.0;
-                    float atlasOffX = mod(rrr.w, atlasWidth);
-                    float atlasOffY = (rrr.w-atlasOffX) / atlasWidth * ${this.settings.wallTextureSize}.0;
+                    const float atlasWidth = ${this.atlas.width}.0;
+                    float atlasOffX = mod(rrr.z, atlasWidth);
+                    float atlasOffY = floor((rrr.z) / atlasWidth) * ${this.settings.wallTextureSize}.0;
+                    // float atlasX = mod(rrr.z, ${this.settings.wallTextureSize}.0); //redundant
                     color =
-                    texelFetch(uAtlas, 
-                    ivec2(atlasOffX,atlasOffY) + 
-                    ivec2(
-                        rrr.z * ${this.settings.wallTextureSize}.0,
-                        (co.y-rrr.y)/(rrr.x-rrr.y) * ${this.settings.wallTextureSize}.0
-                        ),0);
+                        texelFetch(uAtlas, 
+                        ivec2(atlasOffX,atlasOffY) + 
+                        ivec2(
+                            0,
+                            (co.y-rrr.y)/(rrr.x-rrr.y) * ${this.settings.wallTextureSize}.0
+                            ),0);
                     return;
                 }
                 // floor
@@ -350,7 +352,7 @@ class Game extends GameCore {
         const execute = (ctx) => {
             this.rcRESULT &&
                 DDA.write(new Float32Array(
-                    this.rcRESULT.collected.flatMap(r => [r.top, r.bot, r.t_u, r.imgID])
+                    this.rcRESULT.collected.flatMap(r => [r.top, r.bot, r.atlasX, 0.0])
                 ))
             prog.run([floorColors, DDA, wallGL])
             ctx.drawImage(sm.canvas, 0, 0)
