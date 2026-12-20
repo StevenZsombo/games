@@ -48,7 +48,8 @@ class Game extends GameCore {
         skyColor: "lightblue",
         tankControls: true,
         minimapFollowsPlayer: true,
-        guidance: "Edit this JSON then Ctrl+Enter"
+        guidance: "Edit this JSON then Ctrl+Enter",
+        wallTextureSize: 64,
 
     }
 
@@ -68,6 +69,8 @@ class Game extends GameCore {
                 },
             })
         this.arr = () => this.grid.flatMap((x, i) => x.map((v, j) => [j, i, v]))
+        this.atlas = await Cropper.loadImageToNewCanvasPromise("atlas.png")
+
         this.createMap = () => {
             this.bsp = MM.bsp({ cols: this.settings.mapCols, rows: this.settings.mapRows, iterations: 8, minSize: 5 })
             this.grid = this.bsp.gridWithWallsTrue
@@ -78,7 +81,8 @@ class Game extends GameCore {
             this.gridColors = this.grid.map((x, i) => x.map((_, j) =>
                 [`hsl(${this.gridHues[j][i]} 50% 30%)`, `hsl(${this.gridHues[j][i]} 50% 40%)`]))
             this.gridImages = this.grid.map(x => x.map(_ => null))
-            this.gridImageIDs = this.grid.map(x => x.map(_ => null))
+            this.imgIDbank = [0, 1, 2, 3].flatMap((x, _, a) => a.map((y, _) => x * this.settings.wallTextureSize + y * 256))
+            this.gridImageIDs = this.grid.map((x, j) => x.map((_, i) => this.imgIDbank[MM.randomInt(0, 15)]))
             this.gridFloorsRGB = this.grid.map(x => x.map(_ =>
                 [MM.randomInt(100, 220), MM.randomInt(100, 220), MM.randomInt(100, 220)]
             ))
@@ -277,7 +281,7 @@ class Game extends GameCore {
             precision mediump float;
             uniform sampler2D uFC;
             uniform sampler2D uDDA;
-            uniform sampler2D uWall;
+            uniform sampler2D uAtlas;
             out vec4 color;
             uniform vec3 campos;
             uniform float camangle;
@@ -296,6 +300,9 @@ class Game extends GameCore {
                 float t = tan(diff);
                 return vec2(campos.xy + perp * vec2(cos(a)-t*sin(a), sin(a)+t*cos(a)));
             }
+            void project(){
+            
+            }
             void main(){
                 vec2 co = gl_FragCoord.xy;
                 co.y = camsh - co.y; //flip it!
@@ -305,8 +312,16 @@ class Game extends GameCore {
                     return;
                 }
                 if (co.y < rrr.y){ //wall
-                    color = vec4(0.0,0.0,1.0,1.0);
-                    color = texture(uWall, vec2(rrr.z, (co.y-rrr.y)/(rrr.x-rrr.y)));
+                    float atlasWidth = ${this.atlas.width}.0;
+                    float atlasOffX = mod(rrr.w, atlasWidth);
+                    float atlasOffY = (rrr.w-atlasOffX) / atlasWidth * ${this.settings.wallTextureSize}.0;
+                    color =
+                    texelFetch(uAtlas, 
+                    ivec2(atlasOffX,atlasOffY) + 
+                    ivec2(
+                        rrr.z * ${this.settings.wallTextureSize}.0,
+                        (co.y-rrr.y)/(rrr.x-rrr.y) * ${this.settings.wallTextureSize}.0
+                        ),0);
                     return;
                 }
                 // floor
@@ -317,7 +332,7 @@ class Game extends GameCore {
             }
 
             `, {
-            names: ["uFC", "uDDA", "uWall"],
+            names: ["uFC", "uDDA", "uAtlas"],
             uniforms: {
                 campos: (gl, l) => gl.uniform3f(l, cam.x, cam.y, cam.z),
                 camangle: (gl, l) => gl.uniform1f(l, cam.angle,),
@@ -328,14 +343,14 @@ class Game extends GameCore {
             }
         }
         )
-        console.log(this.wallTexture)
-        let wallGL = sm.createTextureFromImage(this.wallTexture[0])
+        console.log(this.atlas)
+        let wallGL = sm.createTextureFromImage(this.atlas)
         wallGL.isActive = true
 
         const execute = (ctx) => {
             this.rcRESULT &&
                 DDA.write(new Float32Array(
-                    this.rcRESULT.collected.flatMap(r => [r.top, r.bot, r.atlasX, 0])
+                    this.rcRESULT.collected.flatMap(r => [r.top, r.bot, r.t_u, r.imgID])
                 ))
             prog.run([floorColors, DDA, wallGL])
             ctx.drawImage(sm.canvas, 0, 0)
@@ -393,7 +408,7 @@ class Game extends GameCore {
         }
         this.wallTexture = out
         this.gridImages.forEach(x => x.fill(this.wallTexture))
-        this.gridImageIDs.forEach(x => x.fill(0))
+        // this.gridImageIDs.forEach(x => x.fill(0))
     }
 
     async initSprites() {
@@ -526,7 +541,8 @@ class Game extends GameCore {
                 gridImageIDs: this.gridImageIDs,
                 skyColor: this.settings.skyColor,
                 floorColor: this.settings.floorColor,
-                gridFloors: this.gridFloors
+                gridFloors: this.gridFloors,
+                wallTextureSize: this.settings.wallTextureSize,
             }
         )
         this.extraPoints = res.collected?.map(x => x.pos)

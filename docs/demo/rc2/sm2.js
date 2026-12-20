@@ -529,6 +529,7 @@ class Camera {
         gridImages = null, //Image or [vertImage,horiImage]
         gridImageIDs = null, //ID that's offset of the images stored 
         gridFloors = null, //color grid (no images for now, this is neat enough)
+        wallTextureSize = 32,
     } = {}) {
         const {
             x, y, angle, screenW,
@@ -564,7 +565,6 @@ class Camera {
             r.top = top.screenY | 0 + 1
             r.bot = bot.screenY | 0
             r.imgID = gridImageIDs[j]?.[i] || 0
-            r.atlasX = r.t_u + r.imgID
             collected.push(r)
 
         }
