@@ -309,7 +309,9 @@ class Game extends GameCore {
                 co.y = camsh - co.y; //flip it!
                 vec4 rrr = texelFetch(uDDA, ivec2(co.x,0),0);
                 if (co.y < rrr.x){ //ceiling
-                    color = vec4(.0,.0,.0,.0);
+                    vec2 wa = worldAt(co.x,co.y, 1.0); //assume cell height 1
+                    color = texelFetch(uFC, ivec2(wa),0);
+                    color.w = 1.0;
                     return;
                 }
                 if (co.y < rrr.y){ //wall
@@ -329,8 +331,9 @@ class Game extends GameCore {
                 // floor
                 vec2 wa = worldAt(co.x,co.y,0.0);
                 color = texelFetch(uFC, ivec2(wa),0);
-                color = color * color * color * color;
+                color = color * color * color ;
                 color.w = 1.0;
+                return;
             }
 
             `, {
