@@ -50,10 +50,11 @@ class Game extends GameCore {
         skyColor: "lightblue",
         tankControls: true,
         minimapFollowsPlayer: true,
-        guidance: "Edit this JSON then Ctrl+Enter",
         wallTextureSize: 64,
-        crosshairDot: false,
-        crosshairCross: true,
+        crosshairDot: true,
+        crosshairCross: false,
+        crosshairColor: "black",
+        guidance: "Edit this JSON then Ctrl+Enter",
 
 
     }
@@ -180,10 +181,10 @@ class Game extends GameCore {
             draw: ctx => {
                 if (this.settings.crosshairDot)
                     dot(ctx, this.viewer.worldRect.cx, this.viewer.worldRect.cy,
-                        "black", 5
+                        this.settings.crosshairColor, 5
                     )
                 if (!this.settings.crosshairCross) return
-                ctx.fillStyle = "black"
+                ctx.fillStyle = this.settings.crosshairColor
                 const { cx, cy } = this.viewer.worldRect
                 const chhW = 2
                 const chhH = 10
@@ -439,10 +440,13 @@ class Game extends GameCore {
     async initSprites() {
         this.sprites = new Set()
         const drawAllSprites = (ctx) => {
-            this.sprites.values().forEach(s =>
-                this.drawSprite(ctx, s, this.player
-
-                ))
+            this.drawAllSprites(ctx, [...this.sprites], this.player) //this bit does not
+            /*
+                        this.sprites.values().forEach(s => //this bit works
+                            this.drawSprite(ctx, s, this.player
+            
+                            ))
+            */
         }
         this.viewer.add_drawable({ draw: drawAllSprites }, 6) //above the stripes
 
@@ -471,6 +475,21 @@ class Game extends GameCore {
             if (corners.every(x => this.g(s.y + x[1] | 0, nx + x[0] | 0, false))) s.x = nx
         }
         s.z = 0 //on the floor
+        const freeCells = this.grid.flatMap((r, j) => r.map((c, i) => [j, i, c]))
+            .filter(x => !x[2])
+            .map(x => x.slice(0, 2))
+        for (let i = 0; i < 1000; i++) {
+            const s = new Sprite(0, 0, .3, .3)
+            // s.topleftat(MM.random(0, this.settings.mapCols), MM.random(0, this.settings.mapCols))
+
+            s.z = 0
+            const where = MM.choice(freeCells)
+            s.x = where[1] + .5
+            s.y = where[0] + .5
+            this.cropper.recolor(img, [255, 0, 0], [0, 0, 0].map(_ => MM.randomInt(100, 255)))
+            s.img = this.cropper.asNewCanvas()
+            this.sprites.add(s)
+        }
         this.keyboarder.on_keyupDict["x"] = () => { s.speed *= -1 }
 
         this.keyboarder.on_keyupDict["q"] = () => {
@@ -495,7 +514,78 @@ class Game extends GameCore {
         }
     }
     spritesAsArray() { return [...this.sprites] }
+    /**
+     * @param {CanvasRenderingContext2D} ctx 
+     * @param {Sprite[]} spritesArr 
+     * @param {Camera} camera 
+     */
+    drawAllSprites(ctx, spritesArr, camera) {
+        if (!spritesArr?.length) return
+        const collected = this.rcRESULT.collected
+        if (!collected) return
+        const furthestWallPerp = Math.max(...collected.map(r => r.perp))
+        const { FOV_RADIANS, screenH, screenW } = camera
+        const halfFOV_RADIANS = 0.5 * FOV_RADIANS
+        const projs = new Map()
+        const filteredAndSorted = []
+        spritesArr.forEach(s => {
+            const proj = camera.project(s.x, s.y, s.z ?? 0)
+            if (!proj) return
+            if (proj.perp > furthestWallPerp) return
+            // if (Math.abs(proj.diff) > halfFOV_RADIANS) return //too agressive!!
+            const halfSpriteWidth = Math.atan(s.width / 2 / proj.perp) //seems inevitable. not too expensive
+            if (Math.abs(proj.diff) - halfSpriteWidth > halfFOV_RADIANS) return //might not be proper culling?
+            proj.halfSpriteWidth = halfSpriteWidth
+            projs.set(s, proj)
+            filteredAndSorted.push([proj.perp, s])
+        })
+        filteredAndSorted.sort((a, b) => b[0] - a[0])
+        filteredAndSorted.forEach((info) => {
+            const s = info[1]
+            const proj = projs.get(s)
+            const { screenX, screenY, diff, horizon, pixelsPerRadian, halfSpriteWidth, perp } = proj
+            const w = 2 * halfSpriteWidth * pixelsPerRadian
+            const h = (s.height * screenH) / perp
+            const top = screenY - h
 
+            const fullStartX = screenX - w / 2
+            const lowerBoundX = fullStartX
+            const upperBoundX = fullStartX + w
+            const startX = collected.find(x =>
+                x.perp > perp &&
+                x.x >= lowerBoundX && x.x <= upperBoundX)?.x
+            if (startX === undefined) return
+            let endX = null //reverse search
+            for (let i = collected.length - 1; i >= 0; i--) {
+                const x = collected[i]
+                if (x.perp > perp &&
+                    x.x >= lowerBoundX && x.x <= upperBoundX) {
+                    endX = x.x
+                    break
+                }
+            }
+            let startingPos = Math.max(startX, fullStartX)
+            let endingPos = Math.min(endX, fullStartX + w)
+            if (endingPos < startingPos) return
+            let remainingWidth = endingPos - startingPos
+            const img = s.img
+            ctx.drawImage(
+                img,
+                (startingPos - fullStartX) / w * img.width,
+                0,
+                remainingWidth / w * img.width,
+                img.height,
+                startingPos,
+                top,
+                remainingWidth,
+                h
+            )
+        })
+
+        //legacy version, might come up
+
+
+    }
     drawSprite(ctx, sprite, camera
     ) {
         if (!sprite.img) return
