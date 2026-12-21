@@ -522,6 +522,10 @@ class Camera {
     }
     unproject = this.unprojectPlanar
 
+    nose(dist) {
+        return [this.x + Math.cos(this.angle) * dist, this.y + Math.sin(this.angle) * dist]
+    }
+
     //#region rcGL
     static _rcGL(gl, ctx, grid, camera, {
         PIXELPERSTRIPE = 1,
@@ -565,7 +569,7 @@ class Camera {
             r.perp = perp
             r.top = top.screenY | 0 + 1
             r.bot = bot.screenY | 0
-            r.imgID = gridImageIDs[j]?.[i] || 0
+            r.imgID = gridImageIDs[i]?.[j] || 0 //what teh actual fuck //i shall undo all this shitfuckery
             r.atlasX = r.t_u * wallTextureSize + r.imgID
             collected.push(r)
 

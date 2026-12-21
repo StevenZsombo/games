@@ -60,6 +60,94 @@ class Game extends GameCore {
     }
 
     async initialize_async() {
+        await this.initPlayer()
+        await this.initSprites()
+        await this.initTextures()
+        await this.initGL()
+        await this.initCasting()
+    }
+    //#endregion
+    initRaycast() {
+
+    }
+    async initCasting() {
+        this.cast = ""
+        let sprite
+        const player = this.player
+        const append = (x) => {
+            if (this.cast == "") { //create sprite
+                sprite = new Sprite(0, 0, 0.25, 0.25)
+                sprite.z = .5 - .25 / 2
+                const dist = .5
+                sprite.update = function () {
+                    const n = player.nose(dist)
+                    this.x = n[0]
+                    this.y = n[1]
+                }
+                const lm = sprite.latexManager = new LatexManager(this.cast)
+                sprite.img = lm.img
+                this.sprites.push(sprite)
+                this.add_drawable(sprite, 0)
+
+            }
+            if (this.cast.length < 10) this.cast += x
+            sprite.latexManager.tex =
+                String.raw`\bbox[5px, border: 2px solid gray]{\color{red}{${this.cast}}}`
+            // String.raw`\color{gray}{${this.cast}}\color{black}{\llap{\raise{1px}{${this.cast}}}\raise{2px}{${this.cast}}}` //nope
+            // String.raw`\style{text-shadow: 2px 2px 0 #888; font-size: 2em;}{${this.cast}}`
+
+        }
+        const destroy = (sprite) => {
+            this.remove_drawable(sprite)
+            const ind = this.sprites.indexOf(sprite)
+            if (ind !== -1) this.sprites.splice(ind, 1)
+        }
+        const conditions = {
+            [64 * 4 * 2]: (x) => 100 % x == 0, //factor of 100,
+            [64 * 4 * 2 + 64]: (x) => x % 7 == 0, //mult of 7
+            [64 * 4 * 2 + 64 * 2]: x => Math.sqrt(x) == (Math.sqrt(x) | 0), //square number,
+            [64 * 4 * 2 + 64 * 3]: x => x == 12, //12
+            [64 * 4 * 3]: x => x % 2 == 0, //even,
+            [64 * 4 * 3 + 64]: x => x % 2 == 1,//odd
+            [64 * 4 * 3 + 64 * 2]: x => MM.isPrime(x), //prime
+            [64 * 4 * 3 + 64 * 3]: x => x > 100, //>100
+        }
+        console.log(conditions)
+        const shoot = (sprite) => {
+            if (this.cast == "") return
+            if (!sprite) return
+            const speed = 0.005 //you can outrun it, hehe
+            const [vx, vy] = [Math.cos, Math.sin].map(fn => fn(player.angle) * speed)
+            const grid = this.grid
+            const game = this
+            const copy = sprite
+            copy.value = +this.cast //mind the conversion
+            sprite.update = function (dt) {
+                this.x += vx * dt
+                this.y += vy * dt
+                const j = this.y | 0 //positive anyways
+                const i = this.x | 0
+                const gij = grid[j]?.[i]
+                if (gij == undefined) { destroy(this) }
+                else if (gij === true) {
+                    if (conditions[game.gridImageIDs[j][i]]?.(this.value)) { grid[j][i] = false }
+                    // console.log(j, i,
+                    //     game.gridImageIDs[i][j],
+                    //     conditions[game.gridImageIDs[j][i]]?.toString(),
+                    //     conditions[game.gridImageIDs[j][i]]?.(this.value), grid[j][i])
+                    destroy(copy)
+                }
+            }
+            sprite = null
+            this.cast = ""
+
+        }
+        Array(10).fill().map((_, i) => "" + i).forEach(x => {
+            this.keyboarder.on_keydownDict[x] = () => append(x)
+        })
+        this.keyboarder.on_keydownDict["c"] = () => shoot(sprite)
+    }
+    async initPlayer() {
         this.player =
             Object.assign(new Camera(), {
                 speed: this.settings.playerBaseSpeed,
@@ -88,8 +176,11 @@ class Game extends GameCore {
                 [`hsl(${this.gridHues[j][i]} 50% 30%)`, `hsl(${this.gridHues[j][i]} 50% 40%)`]))
             this.gridImages = this.grid.map(x => x.map(_ => null))
             this.imgIDbank = [0, 1, 2, 3]
-                .flatMap((x, _, a) => a.map((y, _) => x * this.settings.wallTextureSize + y * 256))
-            this.gridImageIDs = this.grid.map((x, j) => x.map((_, i) => this.imgIDbank[MM.randomInt(0, 15)]))
+                .flatMap((x, _, a) => a.map((y, _) => x * this.settings.wallTextureSize + y * 256))//HARDCODED
+            this.gridImageIDs = this.grid.map((x, j) => x.map((_, i) => {
+                if (i == 0 || j == 0 || i == this.settings.mapCols || j == this.settings.mapRows) return 0
+                return this.imgIDbank[MM.randomInt(1, 15)]
+            }))
             this.gridFloorsRGB = this.grid.map(x => x.map(_ =>
                 [MM.randomInt(100, 220), MM.randomInt(100, 220), MM.randomInt(100, 220)]
             ))
@@ -275,16 +366,7 @@ class Game extends GameCore {
             const a = await cropper.filePicker()
             game.gridImages = game.grid.map(x => x.map(_ => a))
         }
-
-        await this.initSprites()
-        await this.initTextures()
-        await this.initGL()
     }
-    //#endregion
-    initRaycast() {
-
-    }
-
     async initGL() {
         const AA = true
         const sm = new ShaderManager(this.settings.viewWidth, this.settings.viewHeight, AA)
@@ -716,13 +798,13 @@ class Game extends GameCore {
             }
         }
         let vel = h.w && !h.s ? 1 : h.s && !h.w ? -1 : 0
-        if (!vel) return
-        this.player.speed = h[" "] ? this.player.crawlSpeed : (h.shift) ? this.player.sprintSpeed : this.player.baseSpeed
-        const { x, y, angle: ang, speed } = this.player
-        const nx = x + Math.cos(ang) * speed * dt * vel
-        const ny = y + Math.sin(ang) * speed * dt * vel
-        this.slidePlayerTo(nx, ny)
-
+        if (vel) {
+            this.player.speed = h[" "] ? this.player.crawlSpeed : (h.shift) ? this.player.sprintSpeed : this.player.baseSpeed
+            const { x, y, angle: ang, speed } = this.player
+            const nx = x + Math.cos(ang) * speed * dt * vel
+            const ny = y + Math.sin(ang) * speed * dt * vel
+            this.slidePlayerTo(nx, ny)
+        }
         if (h.r && this.isGrounded) {
             this.isGrounded = false
             Anim.stepper(this.player, 800, "z", 0.5, .95, {
@@ -739,10 +821,12 @@ class Game extends GameCore {
 
 
     godmode(dt) {
+        return
         const h = this.keyboarder.heldLower
         const r = this.raycast(0)
         if (!r.hit) return
         const [i, j] = r.lastIndex
+
 
         if (h["5"]) {
             this.gridBases[j][i] += 0.1
