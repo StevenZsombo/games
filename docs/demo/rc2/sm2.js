@@ -478,15 +478,16 @@ class Camera {
         return { screenX, screenY, perp, diff, horizon, pixelsPerRadian }
     }
 
-    projectPlanar(pX, pY, pZ, { allowSpecialCase = false } = {}) {
+    projectPlanar(pX, pY, pZ, { allowSpecialCase = false, cullDistance = 0 } = {}) {
         const EPSILON = 1e-3
         const dx = pX - this.x
         const dy = pY - this.y
+        if (cullDistance && (Math.abs(dx) > cullDistance || Math.abs(dy) > cullDistance)) return null
         const cosA = Math.cos(this.angle)
         const sinA = Math.sin(this.angle)
         let perp = dx * cosA + dy * sinA
         if (perp <= EPSILON) {
-            if (!allowSpecialCase) return
+            if (!allowSpecialCase) return null
             perp = EPSILON
         }
         const lateral = -dx * sinA + dy * cosA

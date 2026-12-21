@@ -438,9 +438,9 @@ class Game extends GameCore {
     }
 
     async initSprites() {
-        this.sprites = new Set()
+        this.sprites = []
         const drawAllSprites = (ctx) => {
-            this.drawAllSprites(ctx, [...this.sprites], this.player) //this bit does not
+            this.drawSprites(ctx, this.sprites, this.player) //this bit does not
             /*
                         this.sprites.values().forEach(s => //this bit works
                             this.drawSprite(ctx, s, this.player
@@ -454,7 +454,7 @@ class Game extends GameCore {
         const s = new Sprite(0, 0, .3, .3)
         s.topleftatV(this.player)
         s.img = img
-        this.sprites.add(s)
+        this.sprites.push(s)
         s.speed = 1 / 1000
         s.update = (dt) => {
             if (s.speed <= 0) return
@@ -478,7 +478,7 @@ class Game extends GameCore {
         const freeCells = this.grid.flatMap((r, j) => r.map((c, i) => [j, i, c]))
             .filter(x => !x[2])
             .map(x => x.slice(0, 2))
-        for (let i = 0; i < 1000; i++) {
+        while (this.sprites.length < 2000) {
             const s = new Sprite(0, 0, .3, .3)
             // s.topleftat(MM.random(0, this.settings.mapCols), MM.random(0, this.settings.mapCols))
 
@@ -488,7 +488,7 @@ class Game extends GameCore {
             s.y = where[0] + .5
             this.cropper.recolor(img, [255, 0, 0], [0, 0, 0].map(_ => MM.randomInt(100, 255)))
             s.img = this.cropper.asNewCanvas()
-            this.sprites.add(s)
+            this.sprites.push(s)
         }
         this.keyboarder.on_keyupDict["x"] = () => { s.speed *= -1 }
 
@@ -513,13 +513,12 @@ class Game extends GameCore {
             this.grid[j][i] = false
         }
     }
-    spritesAsArray() { return [...this.sprites] }
     /**
      * @param {CanvasRenderingContext2D} ctx 
      * @param {Sprite[]} spritesArr 
      * @param {Camera} camera 
      */
-    drawAllSprites(ctx, spritesArr, camera) {
+    drawSprites(ctx, spritesArr, camera) {
         if (!spritesArr?.length) return
         const collected = this.rcRESULT.collected
         if (!collected) return
@@ -529,7 +528,10 @@ class Game extends GameCore {
         const projs = new Map()
         const filteredAndSorted = []
         spritesArr.forEach(s => {
-            const proj = camera.project(s.x, s.y, s.z ?? 0)
+            const proj = camera.project(s.x, s.y, s.z ?? 0, {
+                cullDistance:
+                    furthestWallPerp || 200 //hacky
+            })
             if (!proj) return
             if (proj.perp > furthestWallPerp) return
             // if (Math.abs(proj.diff) > halfFOV_RADIANS) return //too agressive!!
@@ -551,18 +553,28 @@ class Game extends GameCore {
             const fullStartX = screenX - w / 2
             const lowerBoundX = fullStartX
             const upperBoundX = fullStartX + w
-            const startX = collected.find(x =>
-                x.perp > perp &&
-                x.x >= lowerBoundX && x.x <= upperBoundX)?.x
-            if (startX === undefined) return
-            let endX = null //reverse search
-            for (let i = collected.length - 1; i >= 0; i--) {
-                const x = collected[i]
-                if (x.perp > perp &&
-                    x.x >= lowerBoundX && x.x <= upperBoundX) {
-                    endX = x.x
-                    break
-                }
+            //no pixel hack here!
+            //so fast lol! amazing
+            let startX = null
+            for (let i =
+                Math.max(0, lowerBoundX / this.settings.PIXELPERSTRIPE | 0);
+                i < collected.length; i++) {
+                const r = collected[i]
+                if (r.x > upperBoundX) return //nothing to draw, no break yet
+                if (r.perp < perp) continue
+                startX = r.x
+                break
+            }
+            if (startX === null) return //nothing to draw
+            let endX = 0 //reverse search
+            for (let i =
+                Math.min(collected.length - 1, upperBoundX / this.settings.PIXELPERSTRIPE + 1 | 0);
+                i >= 0; i--) {
+                const r = collected[i]
+                if (r.x < startX) return //nothing to draw
+                if (r.perp < perp) continue
+                endX = r.x
+                break
             }
             let startingPos = Math.max(startX, fullStartX)
             let endingPos = Math.min(endX, fullStartX + w)
@@ -586,7 +598,7 @@ class Game extends GameCore {
 
 
     }
-    drawSprite(ctx, sprite, camera
+    drawSpriteDEPR(ctx, sprite, camera
     ) {
         if (!sprite.img) return
         const proj = camera.project(sprite.x, sprite.y, sprite.z ?? 0)
