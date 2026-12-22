@@ -679,20 +679,38 @@ class Cell {
     }
 
     static createGrid(W, H) {
-        Array(H).fill().map((_, j) => Array(W).fill().map((_, i) => new Cell(i, j)))
+        return Array(H).fill().map((_, j) =>
+            Array(W).fill().map((_, i) =>
+                new Cell(i, j)))
     }
 
 
 
 }
-
+//#region RaycastWorld
 class RaycastWorld {
-    constructor(W, H, { PIXELPERSTRIPE = 1 } = {}) {
-        this.W = W
-        this.H = H
-        this.grid = Cell.createGrid(W, H)
-        this.camera = this.createNewCamera()
+    darkenFactor = .95
+    constructor(screenW, screenH, mapW, mapH, { PIXELPERSTRIPE = 1, AA = true } = {}) {
+        this.mapW = mapW
+        this.mapH = mapH
+        this.screenW = screenW
+        this.screenH = screenH
+        this.grid = Cell.createGrid(mapW, mapH)
+        this.camera = this.createNewCamera() //automatic
         this.setPixelPerStripe(PIXELPERSTRIPE)
+        // this.initGL(AA)
+    }
+    setAtlas(img, wallTextureSize = 64) {
+        const already = this.atlas
+        this.wallTextureSize = wallTextureSize
+        this.atlas = img
+        this.atlasTexturePerRow = img.width / wallTextureSize
+        //feed into
+        if (!already) this.initGL()
+
+    }
+    setCellData() {
+
     }
     setPixelPerStripe(PIXELPERSTRIPE = 1) {
         this.PIXELPERSTRIPE = PIXELPERSTRIPE
@@ -701,7 +719,7 @@ class RaycastWorld {
             this.camera.unproject(i * PIXELPERSTRIPE + PIXELPERSTRIPE / 2))
     }
     createNewCamera() { //in case I want teleporting views! Amazingness
-        return new Camera(this.W, this.H)
+        return new Camera(this.screenW, this.screenH)
     }
 
     gij(i, j) {
@@ -719,9 +737,7 @@ class RaycastWorld {
         x ??= this.camera.x
         y ??= this.camera.y
         angle ??= this.camera.angle
-        /**@deprecated */
-        const grid = this.grid
-        const gij = this.gij
+        const gij = this.gij.bind(this)
 
         const EPSILON = 1e-9
         angle = angle - Math.floor(angle / TWOPI) * TWOPI
@@ -782,6 +798,7 @@ class RaycastWorld {
                 MM.between(k[0], firstIndex[0], lastIndex[0])
                 && MM.between(k[1], firstIndex[1], lastIndex[1])
         ))
+        const cell = this.gij(lastIndex[0], lastIndex[1])
 
         return {
             hit, pos, vector, dist,
@@ -791,23 +808,26 @@ class RaycastWorld {
             lastIndex,
             hIndicesList,
             vIndicesList,
+            cell
         }
     }
     //#endregion
 
     //#region render
     /**@param {CanvasRenderingContext2D} ctx @param {WebGL2RenderingContext} gl   */
-    render(ctx, gl, camera = this.camera) {
-        this.renderWorld(ctx, gl, camera)
-        this.renderSprites(ctx, gl, camera)
+    render(ctx, camera = this.camera) {
+        if (!this.atlas) return
+        this.renderWorld(ctx, camera)
+        this.renderSprites(ctx, camera)
     }
     //#endregion
     //#region renderWorld
     /**@param {CanvasRenderingContext2D} ctx @param {WebGL2RenderingContext} gl   */
-    renderWorld(ctx, gl, camera = this.camera) {
-        const gij = this.gij
+    renderWorld(ctx, camera = this.camera) {
+        const gij = this.gij.bind(this)
         const {
-            x, y, angle, screenW,
+            x, y, angle,
+            screenW,
             screenH,
             FOV_DEGREES, pitch,
             FOV_RADIANS, horizon,
@@ -818,17 +838,17 @@ class RaycastWorld {
         const anglesToCast = diffRadians.map(x => x + angle)
         const rays = []
         for (let k = 0; k < rayCount; k++) {
-            const r = rays[k] = Game._raycast(grid, x, y, anglesToCast[k])
+            const r = rays[k] = this.raycast(x, y, anglesToCast[k])
             if (!r) continue
-            const i = r.lastIndex[0]
-            const j = r.lastIndex[1]
-            let cellHeight = gridHeights ? gridHeights[j][i] : 1
-            let cellBase = gridBases ? gridBases[j][i] : 0
-            const top = camera.project(r.pos[0], r.pos[1], cellHeight)
-            const bot = camera.project(r.pos[0], r.pos[1], cellBase)
-            if (!top || !bot) continue
+            /**@type {Cell} */
+            const cell = r.cell
+            if (!cell) continue
+            const top = camera.project(r.pos[0], r.pos[1], cell.height ?? 1)
+            if (!top) continue
+            const bot = camera.project(r.pos[0], r.pos[1], cell.base ?? 0)
+            if (!bot) continue
+            // if (!top || !bot) continue
             const perp = top.perp
-            //if (Array.isArray(img)) img = img[+r.isHorizontal]
             const sourceXgrid = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
             r.t_u = r.flipped ? 1 - sourceXgrid : sourceXgrid
             r.x = stripe * k
@@ -836,21 +856,129 @@ class RaycastWorld {
             r.perp = perp
             r.top = top.screenY | 0 + 1
             r.bot = bot.screenY | 0
-            r.imgID = gridImageIDs[i]?.[j] || 0 //what teh actual fuck //i shall undo all this shitfuckery
-            r.atlasX = r.t_u * wallTextureSize + r.imgID
+            r.imgID = cell.texID
+            r.atlasX = r.t_u * r.imgID //wallTextureSize handled by gl
             collected.push(r)
-
         }
+
+        this._renderGL(ctx, camera, collected)
 
         return {
             collected, anglesToCast, rayCount, stripe, diffRadians,
             // floorsDrawn: floorsStr.size
         }
     }
-
-
-
     //#endregion
+
+    initGL(AA = true) {
+        const sm = new ShaderManager(this.camera.screenW, this.camera.screenH, AA)
+        const gl = this.gl = sm.gl
+        sm.eraseOnRun = false //it's overridden anyways
+
+        this.uCDT = sm.createTexture(sm.createTexture(this.mapW, this.mapH, "float"))
+        this.uCDT.write(
+            new Float32Array(
+                this.grid.flat().map(_ => [0, 0, 0].map(_ => MM.random(100, 250)).concat(1))
+            )
+            //random for now
+        )
+        this.uDDA = sm.createTexture(
+            this.rayCount
+        )
+        this.uAtlas = sm.createTextureFromImage(this.atlas)
+        const cam = this.camera
+        const prog = sm.linkQuad(undefined, `
+            precision highp float;
+            uniform sampler2D uCDT;
+            uniform sampler2D uDDA;
+            uniform sampler2D uAtlas;
+            out vec4 color;
+            uniform vec3 campos;
+            uniform float camangle;
+            uniform float camsw;
+            uniform float camsh;
+            uniform float campitch;
+            uniform float camrad;
+
+            vec2 worldAt(float x, float y, float z){
+                float focal = (camsw / 2.0) / tan(camrad / 2.0);
+                float horizon = camsh / 2.0 + campitch;
+                float diff = atan((x - camsw / 2.0) / focal);
+                float perp = (campos.z - z) * (camsh) / (y - horizon);
+                if (perp <= 0.0) return vec2(0,0);
+                float a = camangle;
+                float t = tan(diff);
+                return vec2(campos.xy + perp * vec2(cos(a)-t*sin(a), sin(a)+t*cos(a)));
+            }
+            void project(){
+            
+            }
+             void main(){
+                vec2 co = gl_FragCoord.xy;
+                co.y = camsh - co.y; //flip it!
+                vec4 rrr = texelFetch(uDDA, ivec2(co.x,0),0);
+                if (co.y < rrr.x){ //ceiling
+                    vec2 wa = worldAt(co.x,co.y, 1.0); //assume cell height 1
+                    color = texelFetch(uCDT, ivec2(wa),0);
+                    color.w = 1.0;
+                    return;
+                }
+                if (co.y < rrr.y){ //wall
+                    const float atlasWidth = ${this.atlas.width}.0;
+                    const float wallTextureSize = ${this.wallTextureSize}.0;
+                    const float atlasTexturePerRow = ${this.atlasTexturePerRow}.0;
+                    float integerPart = floor(rrr.z);
+                    float fracPart = rrr.z - integerPart;
+                    float toSkipX = mod(integerPart, atlasTexturePerRow) * wallTextureSize;
+                    float toSkipY = floor(integerPart / atlasTexturePerRow) * wallTextureSize;
+
+                    float atlasOffX = toSkipX + fracPart * wallTextureSize;
+                    float atlasOffY = toSkipY;
+                    color =
+                        texelFetch(uAtlas, 
+                        ivec2(atlasOffX,atlasOffY) + 
+                        ivec2(
+                            0,
+                            (co.y-rrr.y)/(rrr.x-rrr.y) * ${this.wallTextureSize}.0
+                            )
+                        ,0);
+                    color.rgb *= rrr.w; //darken
+                    return;
+                }
+                // floor
+                vec2 wa = worldAt(co.x,co.y,0.0);
+                color = texelFetch(uCDT, ivec2(wa),0);
+                color = color * color * color ;
+                color.w = 1.0;
+                return;
+            }
+
+            `, {
+            names: ["uCDT", "uDDA", "uAtlas"],
+            uniforms: {
+                campos: (gl, l) => gl.uniform3f(l, cam.x, cam.y, cam.z),
+                camangle: (gl, l) => gl.uniform1f(l, cam.angle,),
+                camsw: (gl, l) => gl.uniform1f(l, cam.screenW),
+                camsh: (gl, l) => gl.uniform1f(l, cam.screenH),
+                campitch: (gl, l) => gl.uniform1f(l, cam.pitch),
+                camrad: (gl, l) => gl.uniform1f(l, cam.FOV_RADIANS),
+            }
+        }
+        )
+
+        this._renderGL = (ctx, camera, collected) => {
+            this.uDDA.write(new Float32Array(
+                collected.flatMap(r => [r.top, r.bot, r.atlasX, r.isHorizontal ? 1 : this.darkenFactor])
+            ))
+            prog.run([this.uCDT, this.uDDA, this.uAtlas])
+            ctx.drawImage(sm.canvas, 0, 0)
+        }
+        console.log("gl mode on")
+
+    }
+    _renderGL(ctx, camera, collected) {
+        //does nothing ahead of time
+    }
 
     //#region renderSprites
     /**@param {CanvasRenderingContext2D} ctx @param {WebGL2RenderingContext} gl   */

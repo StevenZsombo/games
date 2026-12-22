@@ -60,16 +60,17 @@ class Game extends GameCore {
     }
 
     async initialize_async() {
+        this.rcw = new RaycastWorld(this.settings.viewWidth, this.settings.viewHeight, this.settings.mapCols, this.settings.mapRows,
+            { AA: true }
+        )
         await this.initPlayer()
-        await this.initSprites()
-        await this.initTextures()
-        await this.initGL()
-        await this.initCasting()
+        this.rcw.setAtlas(this.atlas, 64)
+        console.log(this.rcw.uAtlas)
+        // await this.initSprites()
+        // await this.initCasting()
     }
     //#endregion
-    initRaycast() {
 
-    }
     async initCasting() {
         this.cast = ""
         let sprite
@@ -149,7 +150,7 @@ class Game extends GameCore {
     }
     async initPlayer() {
         this.player =
-            Object.assign(new Camera(), {
+            Object.assign(this.rcw.camera, {
                 speed: this.settings.playerBaseSpeed,
                 baseSpeed: this.settings.playerBaseSpeed,
                 sprintSpeed: this.settings.playerSprintSpeed,
@@ -168,30 +169,12 @@ class Game extends GameCore {
         this.createMap = () => {
             this.bsp = MM.bsp({ cols: this.settings.mapCols, rows: this.settings.mapRows, iterations: 8, minSize: 5 })
             this.grid = this.bsp.gridWithWallsTrue
+            const gridFlat = this.grid.flat()
+            this.rcw.grid.flat().forEach((cell, k) => {
+                cell.isWall = gridFlat[k]
+                cell.texID = MM.randomInt(1, 15)
+            })
             this.player.reset()
-            this.gridBases = this.grid.map(x => x.map(_ => 0))
-            this.gridHeights = this.grid.map(x => x.map(_ => 1))
-            this.gridHues = this.grid.map(x => x.map(_ => 120))
-            this.gridColors = this.grid.map((x, i) => x.map((_, j) =>
-                [`hsl(${this.gridHues[j][i]} 50% 30%)`, `hsl(${this.gridHues[j][i]} 50% 40%)`]))
-            this.gridImages = this.grid.map(x => x.map(_ => null))
-            this.imgIDbank = [0, 1, 2, 3]
-                .flatMap((x, _, a) => a.map((y, _) => x * this.settings.wallTextureSize + y * 256))//HARDCODED
-            this.gridImageIDs = this.grid.map((x, j) => x.map((_, i) => {
-                if (i == 0 || j == 0 || i == this.settings.mapCols - 1 || j == this.settings.mapRows - 1) return 0
-                return this.imgIDbank[MM.randomInt(1, 15)]
-            }))
-            this.gridFloorsRGB = this.grid.map(x => x.map(_ =>
-                [MM.randomInt(100, 220), MM.randomInt(100, 220), MM.randomInt(100, 220)]
-            ))
-            this.gridFloorsGL =
-                new Float32Array(this.gridFloorsRGB.flat().flatMap(x => [...(x.map(k => k / 255)), -1]))
-            this.gridFloors = this.gridFloorsRGB.map(x => x.map(y => `rgb(${y[0]}, ${y[1]}, ${y[2]})`))
-
-        }
-        this.refreshHue = (j, i) => {
-            this.gridColors[j][i] =
-                [`hsl(${this.gridHues[j][i]} 50% 30%)`, `hsl(${this.gridHues[j][i]} 50% 40%)`]
         }
         this.createMap()
 
@@ -256,7 +239,7 @@ class Game extends GameCore {
             ctx.stroke()
             this.extraPoints?.forEach(x => dot(ctx, x[0], x[1], "green"))
             this.extraPoints?.splice(0)
-            this.sprites.forEach(s => {
+            this.sprites?.forEach(s => {
                 dot(ctx, s.x, s.y, "red")
             })
         }
@@ -270,7 +253,6 @@ class Game extends GameCore {
         })
         this.add_drawable(this.viewer.screenRect)
         this.add_drawable(this.viewer)
-        this.initRaycast()
         this.viewer.add_drawable({ draw: ctx => this.raycastView(ctx) }, 0)
         this.viewer.add_drawable({ //crosshair
             draw: ctx => {
@@ -377,109 +359,14 @@ class Game extends GameCore {
         }
     }
     async initGL() {
-        const AA = true
-        const sm = new ShaderManager(this.settings.viewWidth, this.settings.viewHeight, AA)
-        const gl = this.gl = sm.gl
-        sm.eraseOnRun = false
-
-        const floorColors = sm.createTexture(this.settings.mapCols, this.settings.mapRows, "float")
-        floorColors.write(this.gridFloorsGL)
-        const DDA = sm.createTexture(
-            this.settings.viewWidth / this.settings.PIXELPERSTRIPE | 0
-        )
-
-        const cam = this.player
-        const prog = sm.linkQuad(undefined, `
-            precision highp float;
-            uniform sampler2D uFC;
-            uniform sampler2D uDDA;
-            uniform sampler2D uAtlas;
-            out vec4 color;
-            uniform vec3 campos;
-            uniform float camangle;
-            uniform float camsw;
-            uniform float camsh;
-            uniform float campitch;
-            uniform float camrad;
-
-            vec2 worldAt(float x, float y, float z){
-                float focal = (camsw / 2.0) / tan(camrad / 2.0);
-                float horizon = camsh / 2.0 + campitch;
-                float diff = atan((x - camsw / 2.0) / focal);
-                float perp = (campos.z - z) * (camsh) / (y - horizon);
-                if (perp <= 0.0) return vec2(0,0);
-                float a = camangle;
-                float t = tan(diff);
-                return vec2(campos.xy + perp * vec2(cos(a)-t*sin(a), sin(a)+t*cos(a)));
-            }
-            void project(){
-            
-            }
-            void main(){
-                vec2 co = gl_FragCoord.xy;
-                co.y = camsh - co.y; //flip it!
-                vec4 rrr = texelFetch(uDDA, ivec2(co.x,0),0);
-                if (co.y < rrr.x){ //ceiling
-                    vec2 wa = worldAt(co.x,co.y, 1.0); //assume cell height 1
-                    color = texelFetch(uFC, ivec2(wa),0);
-                    color.w = 1.0;
-                    return;
-                }
-                if (co.y < rrr.y){ //wall
-                    const float atlasWidth = ${this.atlas.width}.0;
-                    float atlasOffX = mod(rrr.z, atlasWidth);
-                    float atlasOffY = floor((rrr.z) / atlasWidth) * ${this.settings.wallTextureSize}.0;
-                    // float atlasX = mod(rrr.z, ${this.settings.wallTextureSize}.0); //redundant
-                    color =
-                        texelFetch(uAtlas, 
-                        ivec2(atlasOffX,atlasOffY) + 
-                        ivec2(
-                            0,
-                            (co.y-rrr.y)/(rrr.x-rrr.y) * ${this.settings.wallTextureSize}.0
-                            ),0);
-                    color.rgb *= rrr.w; //darken
-                    return;
-                }
-                // floor
-                vec2 wa = worldAt(co.x,co.y,0.0);
-                color = texelFetch(uFC, ivec2(wa),0);
-                color = color * color * color ;
-                color.w = 1.0;
-                return;
-            }
-
-            `, {
-            names: ["uFC", "uDDA", "uAtlas"],
-            uniforms: {
-                campos: (gl, l) => gl.uniform3f(l, cam.x, cam.y, cam.z),
-                camangle: (gl, l) => gl.uniform1f(l, cam.angle,),
-                camsw: (gl, l) => gl.uniform1f(l, cam.screenW),
-                camsh: (gl, l) => gl.uniform1f(l, cam.screenH),
-                campitch: (gl, l) => gl.uniform1f(l, cam.pitch),
-                camrad: (gl, l) => gl.uniform1f(l, cam.FOV_RADIANS),
-            }
-        }
-        )
-        console.log(this.atlas)
-        let wallGL = sm.createTextureFromImage(this.atlas)
-        wallGL.isActive = true
-
-        const execute = (ctx) => {
-            this.rcRESULT &&
-                DDA.write(new Float32Array(
-                    this.rcRESULT.collected.flatMap(r => [r.top, r.bot, r.atlasX, r.isHorizontal ? 1 : this.settings.darkenFactor])
-                ))
-            prog.run([floorColors, DDA, wallGL])
-            ctx.drawImage(sm.canvas, 0, 0)
-        }
-        this.glDrawable = {
-            draw: execute.bind(this),
-        }
         console.log("gl mode on")
         this.keyboarder.on_keyupDict["p"] = async () => {
             const old = wallGL
             wallGL = sm.createTextureFromImage(await cropper.filePicker())
             old.destroy()
+        }
+        this.glDrawable = {
+            draw: execute.bind(this),
         }
         this.viewer.add_drawable(this.glDrawable, 4)
         this.settings.floorColor = null
@@ -488,45 +375,6 @@ class Game extends GameCore {
 
     }
 
-    async initTextures() {
-        const canvas = this.cropper.secondCanvas
-        const ctx = this.cropper.ctx
-        const SIZE = 128
-        canvas.width = canvas.height = SIZE
-        const xywh = [0, 0, SIZE, SIZE]
-        const out = []
-        for (let i = 0; i < 2; i++) {
-            ctx.fillStyle = ["hsl(120 50% 50%)", "hsl(120 50% 35%)"][i]
-            ctx.fillRect(...xywh)
-            const linescoords = [
-                [0, 0, 4, 0],
-                [0, 1, 4, 1],
-                [0, 2, 4, 2],
-                [0, 3, 4, 3],
-                [0, 4, 4, 4],
-                [2, 0, 2, 1],
-                [2, 2, 2, 3],
-                [0, 1, 0, 2],
-                [4, 1, 4, 2],
-                [0, 3, 0, 4],
-                [4, 3, 4, 4],
-
-            ].map(x => x.map(c => c / 4 * SIZE))
-            ctx.lineWidth = SIZE * 0.05 | 0
-            const drawLine = (a, b, c, d, color) => {
-                ctx.strokeStyle = color
-                ctx.beginPath()
-                ctx.moveTo(a, b + ctx.lineWidth * .5)
-                ctx.lineTo(c, d + ctx.lineWidth * .5)
-                ctx.stroke()
-            }
-            linescoords.forEach(x => drawLine(...x, "black"))
-            out.push(this.cropper.asNewCanvas())
-        }
-        this.wallTexture = out
-        this.gridImages.forEach(x => x.fill(this.wallTexture))
-        // this.gridImageIDs.forEach(x => x.fill(0))
-    }
 
     async initSprites() {
         this.sprites = []
@@ -611,7 +459,7 @@ class Game extends GameCore {
      */
     drawSprites(ctx, spritesArr, camera) {
         if (!spritesArr?.length) return
-        const collected = this.rcRESULT.collected
+        const collected = this.rcRESULT?.collected
         if (!collected) return
         const furthestWallPerp = Math.max(...collected.map(r => r.perp))
         const { FOV_RADIANS, screenH, screenW } = camera
@@ -736,7 +584,6 @@ class Game extends GameCore {
     }
 
 
-    static _raycastView = Camera._rcGL
 
     static _raycast = Camera._raycast
 
@@ -746,7 +593,7 @@ class Game extends GameCore {
     }
 
     raycastView(ctx) {
-        const res = Game._raycastView(this.gl, ctx, this.grid, this.player,
+        /*const res = Game._raycastView(this.gl, ctx, this.grid, this.player,
             {
                 PIXELPERSTRIPE: this.settings.PIXELPERSTRIPE,
                 collectRaycastResults: true,
@@ -762,7 +609,9 @@ class Game extends GameCore {
                 gridFloors: this.gridFloors,
                 wallTextureSize: this.settings.wallTextureSize,
             }
-        )
+        )*/
+        const res = this.rcw.render(ctx)
+        if (!res) return
         this.extraPoints = res.collected?.map(x => x.pos)
         this.stripe = res.stripe.toPrecision(3)
         this.rcRESULT = res
@@ -788,7 +637,7 @@ class Game extends GameCore {
 
     }
     update_more(dt) {
-        this.sprites.forEach(s => s.update?.(dt))
+        this.sprites?.forEach(s => s.update?.(dt))
         this.godmode()
         if (!this.player) return
         const h = this.keyboarder.heldLower
