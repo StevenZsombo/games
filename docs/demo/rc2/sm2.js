@@ -572,7 +572,7 @@ class Camera {
             r.top = top.screenY | 0 + 1
             r.bot = bot.screenY | 0
             r.imgID = gridImageIDs[i]?.[j] || 0 //what teh actual fuck //i shall undo all this shitfuckery
-            r.atlasX = r.t_u * wallTextureSize + r.imgID
+            r.atlasX = r.t_u + r.imgID
             collected.push(r)
 
         }
@@ -687,10 +687,23 @@ class Cell {
 
 
 }
+
+//#region Atlas TODO
+
+
+//#endregion
+
 //#region RaycastWorld
 class RaycastWorld {
     darkenFactor = .95
-    constructor(screenW, screenH, mapW, mapH, { PIXELPERSTRIPE = 1, AA = true } = {}) {
+    /**@type {Sprite[]} */
+    sprites = []
+    constructor(screenW, screenH, mapW, mapH, {
+        PIXELPERSTRIPE = 1,
+        AA = true,
+        atlas, floorAtlas, ceilAtlas,
+        wallTextureSize, floorTextureSize, ceilTextureSize
+    } = {}) {
         this.mapW = mapW
         this.mapH = mapH
         this.screenW = screenW
@@ -698,19 +711,46 @@ class RaycastWorld {
         this.grid = Cell.createGrid(mapW, mapH)
         this.camera = this.createNewCamera() //automatic
         this.setPixelPerStripe(PIXELPERSTRIPE)
-        // this.initGL(AA)
+        this.initAtlasesBlankIfNull(atlas, floorAtlas, ceilAtlas)
+        Object.assign({ wallTextureSize, floorTextureSize, ceilTextureSize }, this)
+        this.initGL(AA)
+    }
+    initAtlasesBlankIfNull(atlas, floorAtlas, ceilAtlas) {
+        const getBlank = () => {
+            const blank = document.createElement("canvas")
+            blank.width = blank.height = 1
+            blank.getContext("2d").fillStyle = "purple"
+            blank.getContext("2d").fillRect(0, 0, 1, 1)
+            return blank
+        }
+        this.atlas = atlas ?? getBlank()
+        this.floorAtlas = floorAtlas ?? getBlank()
+        this.ceilAtlas = ceilAtlas ?? getBlank()
     }
     setAtlas(img, wallTextureSize = 64) {
-        const already = this.atlas
         this.wallTextureSize = wallTextureSize
         this.atlas = img
-        this.atlasTexturePerRow = img.width / wallTextureSize
-        //feed into
-        if (!already) this.initGL()
-
+        this.atlasTexturesPerRow = img.width / wallTextureSize
+        const old = this.uAtlas
+        this.uAtlas = this.sm.createTextureFromImage(img)
+        old?.destroy()
     }
-    setCellData() {
 
+    setFloorAtlas(img, floorTextureSize = 64) {
+        this.floorTextureSize = floorTextureSize
+        this.floorAtlas = img
+        this.floorTexturesPerRow = img.width / floorTextureSize
+        const old = this.uFloorAtlas
+        this.uFloorAtlas = this.sm.createTextureFromImage(img)
+        old?.destroy()
+    }
+    setCeilAtlas(img, ceilTextureSize = 64) {
+        this.ceilTextureSize = ceilTextureSize
+        this.ceilAtlas = img
+        this.ceilTexturesPerRow = img.width / ceilTextureSize
+        const old = this.uCeilAtlas
+        this.uCeilAtlas = this.sm.createTextureFromImage(img)
+        old?.destroy()
     }
     setPixelPerStripe(PIXELPERSTRIPE = 1) {
         this.PIXELPERSTRIPE = PIXELPERSTRIPE
@@ -743,7 +783,7 @@ class RaycastWorld {
         angle = angle - Math.floor(angle / TWOPI) * TWOPI
         if (angle > PI) angle -= TWOPI
         const tan = Math.tan(angle)
-        let hClosestVector, vClosestVector, hClosestPos, vClosestPos, hStep, vStep, hHitPos, vHitPos, hHitVector, vHitVector, hHit, vHit, hDist, vDist, hFlipped, vFlipped
+        let hClosestVector, vClosestVector, hClosestPos, vClosestPos, hStep, vStep, hHitPos, vHitPos, hHitVector, vHitVector, hHit, vHit, hDist, vDist, hFlipped, vFlipped, hCell, vCell
         const hIndicesList = []
         const vIndicesList = []
         //horizontal
@@ -757,10 +797,10 @@ class RaycastWorld {
         while (hk++ < limit) {
             hHitPos = [hClosestPos[0] + hStep[0] * hk, hClosestPos[1] + hStep[1] * hk] //where it hits the closest
             const [i, j] = hHitPos.map(Math.floor)
-            const cell = gij(i, j)
-            if (!cell) break
+            hCell = gij(i, j)
+            if (!hCell) break
             hIndicesList.push([j, i])
-            if (cell.isWall) { hHit = true; break }
+            if (hCell.isWall) { hHit = true; break }
         }
         hHitVector = [hHitPos[0] - x, hHitPos[1] - y] //vector towards the ray's hit
         hDist = Math.hypot(...hHitVector)
@@ -775,22 +815,22 @@ class RaycastWorld {
         while (vk++ < limit) {
             vHitPos = [vClosestPos[0] + vStep[0] * vk, vClosestPos[1] + vStep[1] * vk] //where it hits the closest
             const [i, j] = vHitPos.map(Math.floor)
-            const cell = gij(i, j)
-            if (!cell) break
+            vCell = gij(i, j)
+            if (!vCell) break
             vIndicesList.push([j, i])
-            if (cell.isWall) { vHit = true; break }
+            if (vCell.isWall) { vHit = true; break }
         }
         vHitVector = [vHitPos[0] - x, vHitPos[1] - y]
         vDist = Math.hypot(...vHitVector)
 
         const hit = vHit || hHit
         const isHorizontal = vDist < hDist
-        const [pos, vector, dist, indicesList, flipped]
+        const [pos, vector, dist, indicesList, cell, flipped]
             = isHorizontal
                 ?
-                [vHitPos, vHitVector, vDist, vIndicesList, vFlipped]
+                [vHitPos, vHitVector, vDist, vIndicesList, vCell, vFlipped]
                 :
-                [hHitPos, hHitVector, hDist, hIndicesList, hFlipped]
+                [hHitPos, hHitVector, hDist, hIndicesList, hCell, hFlipped]
         const lastIndex = indicesList[indicesList.length - 1]
         const firstIndex = indicesList[0]
         indicesList.push(...(isHorizontal ? hIndicesList : vIndicesList).filter(
@@ -798,7 +838,6 @@ class RaycastWorld {
                 MM.between(k[0], firstIndex[0], lastIndex[0])
                 && MM.between(k[1], firstIndex[1], lastIndex[1])
         ))
-        const cell = this.gij(lastIndex[0], lastIndex[1])
 
         return {
             hit, pos, vector, dist,
@@ -817,8 +856,9 @@ class RaycastWorld {
     /**@param {CanvasRenderingContext2D} ctx @param {WebGL2RenderingContext} gl   */
     render(ctx, camera = this.camera) {
         if (!this.atlas) return
-        this.renderWorld(ctx, camera)
-        this.renderSprites(ctx, camera)
+        const collected = this.renderWorld(ctx, camera).collected
+        this.renderGL(ctx, camera, collected)
+        this.renderSprites(ctx, camera, collected)
     }
     //#endregion
     //#region renderWorld
@@ -839,6 +879,8 @@ class RaycastWorld {
         const rays = []
         for (let k = 0; k < rayCount; k++) {
             const r = rays[k] = this.raycast(x, y, anglesToCast[k])
+            // r.top = r.bot = horizon //whatever. shouldn't ever even happen
+            collected.push(r) //just so that uDDA is correct dimensions!
             if (!r) continue
             /**@type {Cell} */
             const cell = r.cell
@@ -850,18 +892,16 @@ class RaycastWorld {
             // if (!top || !bot) continue
             const perp = top.perp
             const sourceXgrid = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
-            r.t_u = r.flipped ? 1 - sourceXgrid : sourceXgrid
+            const fracPart = r.flipped ? 1 - sourceXgrid : sourceXgrid
+            r.t_u = fracPart
             r.x = stripe * k
             r.k = k
             r.perp = perp
             r.top = top.screenY | 0 + 1
             r.bot = bot.screenY | 0
             r.imgID = cell.texID
-            r.atlasX = r.t_u * r.imgID //wallTextureSize handled by gl
-            collected.push(r)
+            r.atlasX = fracPart + r.imgID //wallTextureSize handled by gl
         }
-
-        this._renderGL(ctx, camera, collected)
 
         return {
             collected, anglesToCast, rayCount, stripe, diffRadians,
@@ -869,29 +909,37 @@ class RaycastWorld {
         }
     }
     //#endregion
-
-    initGL(AA = true) {
-        const sm = new ShaderManager(this.camera.screenW, this.camera.screenH, AA)
-        const gl = this.gl = sm.gl
-        sm.eraseOnRun = false //it's overridden anyways
-
-        this.uCDT = sm.createTexture(sm.createTexture(this.mapW, this.mapH, "float"))
+    refreshCDT() {
         this.uCDT.write(
             new Float32Array(
-                this.grid.flat().map(_ => [0, 0, 0].map(_ => MM.random(100, 250)).concat(1))
+                this.grid.flat().flatMap(cell => [cell.floorID, cell.ceilID, 0, 0])
             )
-            //random for now
         )
+    }
+    initGL(AA = true) {
+        const sm = this.sm = new ShaderManager(this.camera.screenW, this.camera.screenH, AA)
+        const gl = this.gl = sm.gl
+
+        sm.eraseOnRun = false //it's overridden anyways
+
+        this.uCDT = sm.createTexture(this.mapW, this.mapH, "float")
+        this.refreshCDT()
         this.uDDA = sm.createTexture(
             this.rayCount
         )
-        this.uAtlas = sm.createTextureFromImage(this.atlas)
+
+        this.setAtlas(this.atlas, this.wallTextureSize)
+        this.setFloorAtlas(this.floorAtlas, this.floorTextureSize)
+        this.setCeilAtlas(this.ceilAtlas, this.ceilTextureSize)
+
         const cam = this.camera
-        const prog = sm.linkQuad(undefined, `
+        const prog = this.prog = sm.linkQuad(undefined, `
             precision highp float;
             uniform sampler2D uCDT;
             uniform sampler2D uDDA;
             uniform sampler2D uAtlas;
+            uniform sampler2D uFloorAtlas;
+            uniform sampler2D uCeilAtlas;
             out vec4 color;
             uniform vec3 campos;
             uniform float camangle;
@@ -899,6 +947,10 @@ class RaycastWorld {
             uniform float camsh;
             uniform float campitch;
             uniform float camrad;
+            uniform vec4 atlasInfo;
+            uniform vec4 floorInfo;
+            uniform vec4 ceilInfo;
+            uniform float darkenFactor;
 
             vec2 worldAt(float x, float y, float z){
                 float focal = (camsw / 2.0) / tan(camrad / 2.0);
@@ -913,48 +965,48 @@ class RaycastWorld {
             void project(){
             
             }
-             void main(){
+
+            vec4 grab(sampler2D whichAtlas, vec4 whichAtlasInfo, vec2 uv){
+                float texturesPerRow = whichAtlasInfo.x;
+                float textureSize = whichAtlasInfo.y;
+                float atlasOffY = floor(uv.x / texturesPerRow);
+                float atlasOffX = uv.x - atlasOffY * texturesPerRow;
+                atlasOffY *= textureSize;
+                atlasOffX *= textureSize;
+                return texelFetch(whichAtlas, ivec2(atlasOffX, atlasOffY + uv.y * textureSize), 0);
+            }
+            void main(){
                 vec2 co = gl_FragCoord.xy;
                 co.y = camsh - co.y; //flip it!
                 vec4 rrr = texelFetch(uDDA, ivec2(co.x,0),0);
                 if (co.y < rrr.x){ //ceiling
                     vec2 wa = worldAt(co.x,co.y, 1.0); //assume cell height 1
-                    color = texelFetch(uCDT, ivec2(wa),0);
+                    vec4 cellData = texelFetch(uCDT, ivec2(wa),0); // [floorID, ceilID]
+                    vec2 where = vec2(1.0,1.0) - mod(wa, 1.0);
+                    where.x = 1.0 - where.x; //not a damn clue!
+                    color = grab(uCeilAtlas, ceilInfo, where + vec2(cellData.y, 0.0));
                     color.w = 1.0;
                     return;
                 }
                 if (co.y < rrr.y){ //wall
-                    const float atlasWidth = ${this.atlas.width}.0;
-                    const float wallTextureSize = ${this.wallTextureSize}.0;
-                    const float atlasTexturePerRow = ${this.atlasTexturePerRow}.0;
-                    float integerPart = floor(rrr.z);
-                    float fracPart = rrr.z - integerPart;
-                    float toSkipX = mod(integerPart, atlasTexturePerRow) * wallTextureSize;
-                    float toSkipY = floor(integerPart / atlasTexturePerRow) * wallTextureSize;
-
-                    float atlasOffX = toSkipX + fracPart * wallTextureSize;
-                    float atlasOffY = toSkipY;
-                    color =
-                        texelFetch(uAtlas, 
-                        ivec2(atlasOffX,atlasOffY) + 
-                        ivec2(
-                            0,
-                            (co.y-rrr.y)/(rrr.x-rrr.y) * ${this.wallTextureSize}.0
-                            )
-                        ,0);
-                    color.rgb *= rrr.w; //darken
+                    float darkenHere = rrr.z < 0.0 ? 1.0 : darkenFactor;
+                    color = grab(uAtlas, atlasInfo, vec2(abs(rrr.z),(co.y-rrr.y)/(rrr.x-rrr.y)));
+                    color.rgb *= darkenHere; //darken
                     return;
                 }
                 // floor
-                vec2 wa = worldAt(co.x,co.y,0.0);
-                color = texelFetch(uCDT, ivec2(wa),0);
-                color = color * color * color ;
+                vec2 wa = worldAt(co.x,co.y, 0.0);
+                vec4 cellData = texelFetch(uCDT, ivec2(wa),0); // [floor, ceil]
+                vec2 where = mod(wa,1.0);
+                where.y = 1.0 - where.y;
+                color = grab(uFloorAtlas, floorInfo, where + vec2(cellData.x, 0.0));
                 color.w = 1.0;
                 return;
+           
             }
 
             `, {
-            names: ["uCDT", "uDDA", "uAtlas"],
+            names: ["uCDT", "uDDA", "uAtlas", "uFloorAtlas", "uCeilAtlas"],
             uniforms: {
                 campos: (gl, l) => gl.uniform3f(l, cam.x, cam.y, cam.z),
                 camangle: (gl, l) => gl.uniform1f(l, cam.angle,),
@@ -962,28 +1014,108 @@ class RaycastWorld {
                 camsh: (gl, l) => gl.uniform1f(l, cam.screenH),
                 campitch: (gl, l) => gl.uniform1f(l, cam.pitch),
                 camrad: (gl, l) => gl.uniform1f(l, cam.FOV_RADIANS),
+                atlasInfo: (gl, l) => gl.uniform4f(l, this.atlasTexturesPerRow, this.wallTextureSize, this.atlas.width, 0),
+                floorInfo: (gl, l) => gl.uniform4f(l, this.floorTexturesPerRow, this.floorTextureSize, this.floorAtlas.width, 0),
+                ceilInfo: (gl, l) => gl.uniform4f(l, this.ceilTexturesPerRow, this.ceilTextureSize, this.ceilAtlas.width, 0),
+                atlasTexturesPerRow: (gl, l) => gl.uniform1f(l, this.atlasTexturesPerRow),
+                wallTextureSize: (gl, l) => gl.uniform1f(l, this.wallTextureSize),
+                darkenFactor: (gl, l) => gl.uniform1f(l, this.darkenFactor),
             }
         }
         )
 
-        this._renderGL = (ctx, camera, collected) => {
-            this.uDDA.write(new Float32Array(
-                collected.flatMap(r => [r.top, r.bot, r.atlasX, r.isHorizontal ? 1 : this.darkenFactor])
-            ))
-            prog.run([this.uCDT, this.uDDA, this.uAtlas])
-            ctx.drawImage(sm.canvas, 0, 0)
-        }
+
         console.log("gl mode on")
 
     }
-    _renderGL(ctx, camera, collected) {
-        //does nothing ahead of time
+    renderGL(ctx, camera, collected) {
+        this.uDDA.write(new Float32Array(
+            collected.flatMap(r => [r.top, r.bot,
+            r.isHorizontal ? r.atlasX : -r.atlasX
+                , 0])
+        ))
+        this.prog.run([this.uCDT, this.uDDA, this.uAtlas, this.uFloorAtlas, this.uCeilAtlas])
+        ctx.drawImage(this.sm.canvas, 0, 0)
+
     }
 
     //#region renderSprites
     /**@param {CanvasRenderingContext2D} ctx @param {WebGL2RenderingContext} gl   */
-    renderSprites() {
+    renderSprites(ctx, camera, collected) {
+        if (!collected?.length) return
+        const spritesArr = this.sprites
+        if (!spritesArr?.length) return
+        const furthestWallPerp = Math.max(...collected.map(r => r.perp))
+        const { FOV_RADIANS, screenH, screenW } = camera
+        const halfFOV_RADIANS = 0.5 * FOV_RADIANS
+        const projs = new Map()
+        const filteredAndSorted = []
+        spritesArr.forEach(s => {
+            const proj = camera.project(s.x, s.y, s.z ?? 0, {
+                cullDistance:
+                    furthestWallPerp || 200 //hacky
+            })
+            if (!proj) return
+            if (proj.perp > furthestWallPerp) return
+            // if (Math.abs(proj.diff) > halfFOV_RADIANS) return //too agressive!!
+            const halfSpriteWidth = Math.atan(s.width / 2 / proj.perp) //seems inevitable. not too expensive
+            if (Math.abs(proj.diff) - halfSpriteWidth > halfFOV_RADIANS) return //might not be proper culling?
+            proj.halfSpriteWidth = halfSpriteWidth
+            projs.set(s, proj)
+            filteredAndSorted.push([proj.perp, s])
+        })
+        filteredAndSorted.sort((a, b) => b[0] - a[0])
+        filteredAndSorted.forEach((info) => {
+            const s = info[1]
+            const proj = projs.get(s)
+            const { screenX, screenY, diff, horizon, pixelsPerRadian, halfSpriteWidth, perp } = proj
+            const w = 2 * halfSpriteWidth * pixelsPerRadian
+            const h = (s.height * screenH) / perp
+            const top = screenY - h
 
+            const fullStartX = screenX - w / 2
+            const lowerBoundX = fullStartX
+            const upperBoundX = fullStartX + w
+            //no pixel hack here!
+            //so fast lol! amazing
+            let startX = null
+            for (let i =
+                Math.max(0, lowerBoundX / this.PIXELPERSTRIPE | 0);
+                i < collected.length; i++) {
+                const r = collected[i]
+                if (r.x > upperBoundX) return //nothing to draw, no break yet
+                if (r.perp < perp) continue
+                startX = r.x
+                break
+            }
+            if (startX === null) return //nothing to draw
+            let endX = 0 //reverse search
+            for (let i =
+                Math.min(collected.length - 1, upperBoundX / this.PIXELPERSTRIPE + 1 | 0);
+                i >= 0; i--) {
+                const r = collected[i]
+                if (r.x < startX) return //nothing to draw
+                if (r.perp < perp) continue
+                endX = r.x
+                break
+            }
+            let startingPos = Math.max(startX, fullStartX)
+            let endingPos = Math.min(endX, fullStartX + w)
+            if (endingPos < startingPos) return
+            let remainingWidth = endingPos - startingPos
+            const img = s.img
+            ctx.drawImage(
+                img,
+                (startingPos - fullStartX) / w * img.width,
+                0,
+                remainingWidth / w * img.width,
+                img.height,
+                startingPos,
+                top,
+                remainingWidth,
+                h
+            )
+        })
     }
     //#endregion
 }
@@ -991,6 +1123,12 @@ class RaycastWorld {
 //#endregion
 
 
+//#region Sprite
+class Sprite extends Rect {
+    img = null
+    z = 0
 
+}
+//#endregion
 
 //#endregion
