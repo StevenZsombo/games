@@ -178,7 +178,7 @@ class Game extends GameCore {
             this.imgIDbank = [0, 1, 2, 3]
                 .flatMap((x, _, a) => a.map((y, _) => x * this.settings.wallTextureSize + y * 256))//HARDCODED
             this.gridImageIDs = this.grid.map((x, j) => x.map((_, i) => {
-                if (i == 0 || j == 0 || i == this.settings.mapCols || j == this.settings.mapRows) return 0
+                if (i == 0 || j == 0 || i == this.settings.mapCols - 1 || j == this.settings.mapRows - 1) return 0
                 return this.imgIDbank[MM.randomInt(1, 15)]
             }))
             this.gridFloorsRGB = this.grid.map(x => x.map(_ =>
@@ -215,6 +215,10 @@ class Game extends GameCore {
         this.minimap.screenRect.topleftat(0, 0)
         this.minimap.screenRect = Button.fromRect(this.minimap.screenRect)
         this.minimap.make_button_on_screen_scroll_world_with_wheel(this.minimap.screenRect)
+        this.mouser.on_wheel = () => {
+            const sf = this.mouser.wheel > 0 ? 1.1 : 1 / 1.1
+            this.minimap.worldRect.stretch(sf, sf)
+        }
         this.minimap.make_button_on_screen_drag_world(this.minimap.screenRect)
         this.minimap.worldRect.stretch(.3, .3)
         this.minimap.screenRect.on_click = () => {
@@ -337,14 +341,19 @@ class Game extends GameCore {
             transparent: true,
             fontSize: 24,
             dynamicText: () =>
-                `WASD - move\nT - tank controls ${this.settings.tankControls ? "ON" : "OFF"}`
+                `WASD - move`
+                + `\nShift - sprint, Space - walk, R - jump`
+                + `\nNumbers - begin incantation, C - cast spell!`
+                + `\n Correct spell can destroy walls. Enemies do nothing for now.`
+                + `\nT - tank controls ${this.settings.tankControls ? "ON" : "OFF"}, F - fullscreen`
+                + `\nDev mode:\n QE - add/remove walls, U - fake flight`
                 + `\nY - settings\nMinimap can be dragged & zoomed`
                 + `\nV - projection type: ${this.player.project === this.player.projectLinear ? "linear" : "planar"}`
                 + `\nB - AA ${game.screen.imageSmoothingEnabled ? "on" : "off"}`
                 + `\nDisplay can be clicked for pointerlock`
                 + "\n" + "x y angle".split(" ").flatMap(x => [x, ":", this.player[x].toPrecision(3), ","]).join("")
                 + `stripeW:${this.stripe}`
-                + "\n567890"
+                + "\nKnown issues: incantation glitchy movement when player moves"
         })
         this.add_drawable(this.info)
 
