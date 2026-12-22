@@ -449,14 +449,16 @@ class ShaderProgram {
 
 //#region Camera
 class Camera {
-    x = 0
-    y = 0
+    x = 0.5
+    y = 0.5
     z = 0.5 //half the screen!
     angle = 0
     pitch = 0
-    screenW = 1920
-    screenH = 1080
     FOV_DEGREES = 80
+    constructor(W, H) {
+        this.screenW = W
+        this.screenH = H
+    }
 
     get horizon() { return this.screenH / 2 + this.pitch }
     get FOV_RADIANS() { return this.FOV_DEGREES / 180 * Math.PI }
@@ -660,6 +662,205 @@ class Camera {
     //#endregion
 }
 
+
+//#region Cell
+class Cell {
+    x = 0
+    y = 0
+    height = 1 //experimental, likely redundant
+    base = 0 //experimental
+    texID = 0
+    floorID = 0
+    ceilID = 0
+    isWall = false
+    constructor(x, y) {
+        this.x = x
+        this.y = y
+    }
+
+    static createGrid(W, H) {
+        Array(H).fill().map((_, j) => Array(W).fill().map((_, i) => new Cell(i, j)))
+    }
+
+
+
+}
+
+class RaycastWorld {
+    constructor(W, H, { PIXELPERSTRIPE = 1 } = {}) {
+        this.W = W
+        this.H = H
+        this.grid = Cell.createGrid(W, H)
+        this.camera = this.createNewCamera()
+        this.setPixelPerStripe(PIXELPERSTRIPE)
+    }
+    setPixelPerStripe(PIXELPERSTRIPE = 1) {
+        this.PIXELPERSTRIPE = PIXELPERSTRIPE
+        this.rayCount = this.screenW / PIXELPERSTRIPE | 0
+        this.diffRadians = Array.from({ length: this.rayCount }, (_, i) =>
+            this.camera.unproject(i * PIXELPERSTRIPE + PIXELPERSTRIPE / 2))
+    }
+    createNewCamera() { //in case I want teleporting views! Amazingness
+        return new Camera(this.W, this.H)
+    }
+
+    gij(i, j) {
+        return this.grid[j]?.[i]
+    }
+
+    gijCheckFor(i, j, checkFor) {
+        return this.grid[j]?.[i]?.isWall === checkFor
+    }
+
+
+    //#region raycast
+    raycast(x, y, angle, { limit = 200 } = {}) {
+        //TODO: unfk indicesList [j,i] mess
+        x ??= this.camera.x
+        y ??= this.camera.y
+        angle ??= this.camera.angle
+        /**@deprecated */
+        const grid = this.grid
+        const gij = this.gij
+
+        const EPSILON = 1e-9
+        angle = angle - Math.floor(angle / TWOPI) * TWOPI
+        if (angle > PI) angle -= TWOPI
+        const tan = Math.tan(angle)
+        let hClosestVector, vClosestVector, hClosestPos, vClosestPos, hStep, vStep, hHitPos, vHitPos, hHitVector, vHitVector, hHit, vHit, hDist, vDist, hFlipped, vFlipped
+        const hIndicesList = []
+        const vIndicesList = []
+        //horizontal
+        hFlipped = angle > 0
+        const hdy = hFlipped ? (1 - (y % 1)) : -(y % 1)
+        const hdx = hdy / tan
+        hClosestVector = [hdx, hdy] //distance to closest hit
+        hClosestPos = [x + hdx, y + hdy] //coordinates of closest hit
+        hStep = hFlipped ? [1 / tan, 1] : [-1 / tan, -1]
+        let hk = -1 + EPSILON
+        while (hk++ < limit) {
+            hHitPos = [hClosestPos[0] + hStep[0] * hk, hClosestPos[1] + hStep[1] * hk] //where it hits the closest
+            const [i, j] = hHitPos.map(Math.floor)
+            const cell = gij(i, j)
+            if (!cell) break
+            hIndicesList.push([j, i])
+            if (cell.isWall) { hHit = true; break }
+        }
+        hHitVector = [hHitPos[0] - x, hHitPos[1] - y] //vector towards the ray's hit
+        hDist = Math.hypot(...hHitVector)
+        //vertical
+        vFlipped = Math.abs(angle) > NINETYDEG
+        const vdx = vFlipped ? -(x % 1) : (1 - (x % 1))
+        const vdy = vdx * tan
+        vClosestVector = [vdx, vdy]
+        vClosestPos = [x + vdx, y + vdy]
+        vStep = vFlipped ? [-1, -tan] : [1, tan]
+        let vk = -1 + EPSILON
+        while (vk++ < limit) {
+            vHitPos = [vClosestPos[0] + vStep[0] * vk, vClosestPos[1] + vStep[1] * vk] //where it hits the closest
+            const [i, j] = vHitPos.map(Math.floor)
+            const cell = gij(i, j)
+            if (!cell) break
+            vIndicesList.push([j, i])
+            if (cell.isWall) { vHit = true; break }
+        }
+        vHitVector = [vHitPos[0] - x, vHitPos[1] - y]
+        vDist = Math.hypot(...vHitVector)
+
+        const hit = vHit || hHit
+        const isHorizontal = vDist < hDist
+        const [pos, vector, dist, indicesList, flipped]
+            = isHorizontal
+                ?
+                [vHitPos, vHitVector, vDist, vIndicesList, vFlipped]
+                :
+                [hHitPos, hHitVector, hDist, hIndicesList, hFlipped]
+        const lastIndex = indicesList[indicesList.length - 1]
+        const firstIndex = indicesList[0]
+        indicesList.push(...(isHorizontal ? hIndicesList : vIndicesList).filter(
+            k =>
+                MM.between(k[0], firstIndex[0], lastIndex[0])
+                && MM.between(k[1], firstIndex[1], lastIndex[1])
+        ))
+
+        return {
+            hit, pos, vector, dist,
+            isHorizontal,
+            flipped, angle,
+            indicesList,
+            lastIndex,
+            hIndicesList,
+            vIndicesList,
+        }
+    }
+    //#endregion
+
+    //#region render
+    /**@param {CanvasRenderingContext2D} ctx @param {WebGL2RenderingContext} gl   */
+    render(ctx, gl, camera = this.camera) {
+        this.renderWorld(ctx, gl, camera)
+        this.renderSprites(ctx, gl, camera)
+    }
+    //#endregion
+    //#region renderWorld
+    /**@param {CanvasRenderingContext2D} ctx @param {WebGL2RenderingContext} gl   */
+    renderWorld(ctx, gl, camera = this.camera) {
+        const gij = this.gij
+        const {
+            x, y, angle, screenW,
+            screenH,
+            FOV_DEGREES, pitch,
+            FOV_RADIANS, horizon,
+        } = camera
+        const stripe = this.PIXELPERSTRIPE
+        const collected = []
+        const { rayCount, diffRadians } = this
+        const anglesToCast = diffRadians.map(x => x + angle)
+        const rays = []
+        for (let k = 0; k < rayCount; k++) {
+            const r = rays[k] = Game._raycast(grid, x, y, anglesToCast[k])
+            if (!r) continue
+            const i = r.lastIndex[0]
+            const j = r.lastIndex[1]
+            let cellHeight = gridHeights ? gridHeights[j][i] : 1
+            let cellBase = gridBases ? gridBases[j][i] : 0
+            const top = camera.project(r.pos[0], r.pos[1], cellHeight)
+            const bot = camera.project(r.pos[0], r.pos[1], cellBase)
+            if (!top || !bot) continue
+            const perp = top.perp
+            //if (Array.isArray(img)) img = img[+r.isHorizontal]
+            const sourceXgrid = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
+            r.t_u = r.flipped ? 1 - sourceXgrid : sourceXgrid
+            r.x = stripe * k
+            r.k = k
+            r.perp = perp
+            r.top = top.screenY | 0 + 1
+            r.bot = bot.screenY | 0
+            r.imgID = gridImageIDs[i]?.[j] || 0 //what teh actual fuck //i shall undo all this shitfuckery
+            r.atlasX = r.t_u * wallTextureSize + r.imgID
+            collected.push(r)
+
+        }
+
+        return {
+            collected, anglesToCast, rayCount, stripe, diffRadians,
+            // floorsDrawn: floorsStr.size
+        }
+    }
+
+
+
+    //#endregion
+
+    //#region renderSprites
+    /**@param {CanvasRenderingContext2D} ctx @param {WebGL2RenderingContext} gl   */
+    renderSprites() {
+
+    }
+    //#endregion
+}
+
+//#endregion
 
 
 
