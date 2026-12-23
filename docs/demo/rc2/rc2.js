@@ -60,14 +60,32 @@ class Game extends GameCore {
     }
 
     async initialize_async() {
+        this.atlas = await Cropper.loadImageToNewCanvasPromise("atlas.png")
+        this.cropper.resize(this.atlas, this.atlas.width, this.atlas.height)
+        const getGrad = (bri, sat) => {
+            const canv = document.createElement("canvas")
+            canv.width = 256
+            canv.height = 256
+            const ctx = canv.getContext("2d")
+            ctx.scale(64, 64)
+            Array(16).fill().map((_, i) => {
+                ctx.fillStyle = `hsl(${360 / 16 * i} ${sat}% ${bri}%)`
+                ctx.fillRect(i % 4, Math.floor(i / 4), 1, 1)
+            })
+            return canv
+        }
         this.rcw = new RaycastWorld(this.settings.viewWidth, this.settings.viewHeight, this.settings.mapCols, this.settings.mapRows,
-            { AA: true }
+            {
+                AA: true,
+                atlas: this.atlas,
+                floorAtlas: getGrad(10, 20),
+                ceilAtlas: getGrad(20, 40)
+            }
         )
         await this.initPlayer()
-        this.rcw.setAtlas(this.atlas, 64)
         console.log(this.rcw.uAtlas)
-        // await this.initSprites()
-        // await this.initCasting()
+        await this.initSprites()
+        await this.initCasting()
     }
     //#endregion
 
@@ -104,15 +122,16 @@ class Game extends GameCore {
             if (ind !== -1) this.sprites.splice(ind, 1)
         }
         const conditions = {
-            [64 * 4 * 2]: (x) => 100 % x == 0, //factor of 100,
-            [64 * 4 * 2 + 64]: (x) => x % 7 == 0, //mult of 7
-            [64 * 4 * 2 + 64 * 2]: x => Math.sqrt(x) == (Math.sqrt(x) | 0), //square number,
-            [64 * 4 * 2 + 64 * 3]: x => x == 12, //12
-            [64 * 4 * 3]: x => x % 2 == 0, //even,
-            [64 * 4 * 3 + 64]: x => x % 2 == 1,//odd
-            [64 * 4 * 3 + 64 * 2]: x => MM.isPrime(x), //prime
-            [64 * 4 * 3 + 64 * 3]: x => x > 100, //>100
+            [8]: (x) => 100 % x == 0, //factor of 100,
+            [9]: (x) => x % 7 == 0, //mult of 7
+            [10]: x => Math.sqrt(x) == (Math.sqrt(x) | 0), //square number,
+            [11]: x => x == 12, //12
+            [12]: x => x % 2 == 0, //even,
+            [13]: x => x % 2 == 1,//odd
+            [14]: x => MM.isPrime(x), //prime
+            [15]: x => x > 100, //>100
         }
+        this.conditions = conditions
         console.log(conditions)
         const shoot = (sprite) => {
             if (this.cast == "") return
@@ -126,16 +145,16 @@ class Game extends GameCore {
             sprite.update = function (dt) {
                 this.x += vx * dt
                 this.y += vy * dt
-                const j = this.y | 0 //positive anyways
                 const i = this.x | 0
-                const gij = grid[j]?.[i]
-                if (gij == undefined) { destroy(this) }
-                else if (gij === true) {
-                    if (conditions[game.gridImageIDs[j][i]]?.(this.value)) { grid[j][i] = false }
-                    // console.log(j, i,
-                    //     game.gridImageIDs[i][j],
-                    //     conditions[game.gridImageIDs[j][i]]?.toString(),
-                    //     conditions[game.gridImageIDs[j][i]]?.(this.value), grid[j][i])
+                const j = this.y | 0
+                const cell = game.rcw.gij(i, j)
+                if (!cell) { destroy(copy) }
+                else if (cell.isWall === true) {
+                    if (conditions[cell.texID]?.(this.value)) { cell.isWall = false; grid[j][i] = false }
+                    console.log(j, i,
+                        cell,
+                        cell.isWall,
+                        conditions[cell.texID]?.toString())
                     destroy(copy)
                 }
             }
@@ -164,16 +183,28 @@ class Game extends GameCore {
                 },
             })
         this.arr = () => this.grid.flatMap((x, i) => x.map((v, j) => [j, i, v]))
-        this.atlas = await Cropper.loadImageToNewCanvasPromise("atlas.png")
+
 
         this.createMap = () => {
             this.bsp = MM.bsp({ cols: this.settings.mapCols, rows: this.settings.mapRows, iterations: 8, minSize: 5 })
             this.grid = this.bsp.gridWithWallsTrue
+
             const gridFlat = this.grid.flat()
             this.rcw.grid.flat().forEach((cell, k) => {
                 cell.isWall = gridFlat[k]
                 cell.texID = MM.randomInt(1, 15)
+                cell.floorID = MM.randomInt(0, 15)
+                cell.ceilID = MM.randomInt(0, 15)
             })
+            this.grid.forEach((r, j) => r.forEach((_, i) => {
+                if (i == 0 || j == 0 || i == this.settings.mapRows - 1 || j == this.settings.mapCols - 1) {
+                    this.grid[j][i] = true
+                    const c = this.rcw.gij(i, j)
+                    c.isWall = true
+                    c.texID = 0
+                }
+            }))
+            this.rcw.refreshCDT()
             this.player.reset()
         }
         this.createMap()
@@ -377,7 +408,7 @@ class Game extends GameCore {
 
 
     async initSprites() {
-        this.sprites = []
+        this.sprites = this.rcw.sprites
         const drawAllSprites = (ctx) => {
             this.drawSprites(ctx, this.sprites, this.player) //this bit does not
             /*
@@ -440,6 +471,7 @@ class Game extends GameCore {
             const [i, j] = r.pos.map((x, i) => x - ray[i]).map(Math.floor)
             if (((this.player.x | 0) == i) && ((this.player.y | 0) == j)) return
             this.grid[j][i] = true
+            this.rcw.gij(i, j).isWall = true
         }
         this.keyboarder.on_keyupDict["u"] = () => {
             this.player.z = (this.player.z + 1) % 4
@@ -450,6 +482,7 @@ class Game extends GameCore {
             if (!r.lastIndex) return
             const [j, i] = r.lastIndex
             this.grid[j][i] = false
+            this.rcw.gij(i, j).isWall = false
         }
     }
     /**
@@ -736,12 +769,6 @@ class Game extends GameCore {
     //
 } //this is the last closing brace for class Game
 
-
-class Sprite extends Rect {
-    img = null
-    z = 0
-
-}
 
 
 //#region dev options
