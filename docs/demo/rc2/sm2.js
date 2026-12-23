@@ -1065,8 +1065,7 @@ class RaycastWorld {
             if (!proj) return
             if (proj.perp > furthestWallPerp) return
             // if (Math.abs(proj.diff) > halfFOV_RADIANS) return //too agressive!!
-            const halfSpriteWidth = Math.atan(s.width / 2 / proj.perp) //seems inevitable. not too expensive
-            // if (Math.abs(proj.diff) - halfSpriteWidth > halfFOV_RADIANS) return //might not be proper culling?
+            const halfSpriteWidth = Math.atan(s.width / 2 / proj.perp) //silly: this is actually the arc length, not the chord length. who cares? I don't.
             const halfW = halfSpriteWidth * proj.pixelsPerRadian
             if (proj.screenX + halfW < 0 || proj.screenX - halfW > camera.screenW) return
             proj.halfSpriteWidth = halfSpriteWidth
