@@ -493,12 +493,16 @@ class Camera {
             perp = EPSILON
         }
         const lateral = -dx * sinA + dy * cosA
-        const diff = Math.atan2(lateral, perp)
+        // const diff = Math.atan2(lateral, perp)
         const focal = (this.screenW / 2) / Math.tan(this.FOV_DEGREES * ONEDEG / 2)
         const horizon = this.screenH / 2 + this.pitch
-        const screenX = this.screenW / 2 + Math.tan(diff) * focal
+        const screenX = this.screenW / 2 + (lateral / perp) * focal
         const screenY = horizon + (this.z - pZ) * this.screenH / perp
-        return { screenX, screenY, perp, diff, horizon, pixelsPerRadian: focal }
+        return {
+            screenX, screenY, perp,
+            // diff,
+            horizon, pixelsPerRadian: focal
+        }
     }
     project = this.projectPlanar
 
@@ -512,11 +516,12 @@ class Camera {
     worldAt(screenX, screenY, pZ = 0) {
         const focal = (this.screenW / 2) / Math.tan(this.FOV_DEGREES * ONEDEG / 2)
         const horizon = this.screenH / 2 + this.pitch
-        const diff = Math.atan((screenX - this.screenW / 2) / focal)
+        // const diff = Math.atan((screenX - this.screenW / 2) / focal)
         const perp = (this.z - pZ) * this.screenH / (screenY - horizon)
         if (!(perp > 0)) return null
         const a = this.angle
-        const t = Math.tan(diff)
+        // const t = Math.tan(diff)
+        const t = (screenX - this.screenW / 2) / focal
         return {
             x: this.x + perp * (Math.cos(a) - t * Math.sin(a)),
             y: this.y + perp * (Math.sin(a) + t * Math.cos(a)),
@@ -955,11 +960,10 @@ class RaycastWorld {
             vec2 worldAt(float x, float y, float z){
                 float focal = (camsw / 2.0) / tan(camrad / 2.0);
                 float horizon = camsh / 2.0 + campitch;
-                float diff = atan((x - camsw / 2.0) / focal);
                 float perp = (campos.z - z) * (camsh) / (y - horizon);
                 if (perp <= 0.0) return vec2(0,0);
                 float a = camangle;
-                float t = tan(diff);
+                float t = (x - camsw / 2.0) / focal;
                 return vec2(campos.xy + perp * vec2(cos(a)-t*sin(a), sin(a)+t*cos(a)));
             }
             void project(){
@@ -1040,7 +1044,10 @@ class RaycastWorld {
     }
 
     //#region renderSprites
-    /**@param {CanvasRenderingContext2D} ctx @param {WebGL2RenderingContext} gl   */
+    /**
+     * @param {CanvasRenderingContext2D} 
+     * ctx @param {WebGL2RenderingContext} gl 
+     * @param {Camera} camera   */
     renderSprites(ctx, camera, collected) {
         if (!collected?.length) return
         const spritesArr = this.sprites
@@ -1049,7 +1056,7 @@ class RaycastWorld {
         const { FOV_RADIANS, screenH, screenW } = camera
         const halfFOV_RADIANS = 0.5 * FOV_RADIANS
         const projs = new Map()
-        const filteredAndSorted = []
+        const spritesFilteredAndSorted = []
         spritesArr.forEach(s => {
             const proj = camera.project(s.x, s.y, s.z ?? 0, {
                 cullDistance:
@@ -1058,18 +1065,19 @@ class RaycastWorld {
             if (!proj) return
             if (proj.perp > furthestWallPerp) return
             // if (Math.abs(proj.diff) > halfFOV_RADIANS) return //too agressive!!
-            const halfSpriteWidth = Math.atan(s.width / 2 / proj.perp) //seems inevitable. not too expensive
-            if (Math.abs(proj.diff) - halfSpriteWidth > halfFOV_RADIANS) return //might not be proper culling?
+            const halfSpriteWidth = Math.atan(s.width / 2 / proj.perp) //silly: this is actually the arc length, not the chord length. who cares? I don't.
+            const halfW = halfSpriteWidth * proj.pixelsPerRadian
+            if (proj.screenX + halfW < 0 || proj.screenX - halfW > camera.screenW) return
             proj.halfSpriteWidth = halfSpriteWidth
+            proj.w = 2 * halfW
             projs.set(s, proj)
-            filteredAndSorted.push([proj.perp, s])
+            spritesFilteredAndSorted.push([proj.perp, s])
         })
-        filteredAndSorted.sort((a, b) => b[0] - a[0])
-        filteredAndSorted.forEach((info) => {
+        spritesFilteredAndSorted.sort((a, b) => b[0] - a[0])
+        spritesFilteredAndSorted.forEach((info) => {
             const s = info[1]
             const proj = projs.get(s)
-            const { screenX, screenY, diff, horizon, pixelsPerRadian, halfSpriteWidth, perp } = proj
-            const w = 2 * halfSpriteWidth * pixelsPerRadian
+            const { screenX, screenY, diff, horizon, pixelsPerRadian, halfSpriteWidth, perp, w } = proj
             const h = (s.height * screenH) / perp
             const top = screenY - h
 
@@ -1116,6 +1124,7 @@ class RaycastWorld {
                 h
             )
         })
+        this.spritesFilteredAndSorted = spritesFilteredAndSorted
     }
     //#endregion
 }

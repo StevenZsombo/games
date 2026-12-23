@@ -1004,7 +1004,9 @@ class Game extends GameCore {
             rBG.rightat(rButs.at(-1).right)
             const rTypes = rBG.splitCol(1.5, 1, 1, 1, 1).map(Button.fromRect)
             rTypes[0].transparent = true
-            rTypes.forEach((x, i) => x.txt = ["Type:", "Squiggly", "Poly", "Any", "Any"][i])
+            rTypes.forEach((x, i) => x.txt = ["Type:", "Squiggly", "Poly",
+                location.search.includes("trig") ? "Trig" : "Any"
+                , "Any"][i])
             rTypes.forEach(x => x.interactable = stgs.canChangeRandomType)
 
 
