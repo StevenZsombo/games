@@ -543,61 +543,6 @@ class Camera {
         return [this.x + Math.cos(this.angle) * dist, this.y + Math.sin(this.angle) * dist]
     }
 
-    //#region rcGL
-    static _rcGL(gl, ctx, grid, camera, {
-        PIXELPERSTRIPE = 1,
-        gridBases = null, //number grid, default 0
-        gridHeights = null, //number grid, default 1
-        gridImages = null, //Image or [vertImage,horiImage]
-        gridImageIDs = null, //ID that's offset of the images stored 
-        gridFloors = null, //color grid (no images for now, this is neat enough)
-        wallTextureSize = 32,
-    } = {}) {
-        const {
-            x, y, angle, screenW,
-            screenH,
-            FOV_DEGREES, pitch,
-            FOV_RADIANS, horizon,
-        } = camera
-        const stripe = PIXELPERSTRIPE
-        const collected = []
-        const rayCount = (screenW / PIXELPERSTRIPE) | 0
-        const diffRadians = Array.from({ length: rayCount }, (_, i) =>
-            // -FOV_RADIANS / 2 + (i / (rayCount - 1) * FOV_RADIANS)) //was not evenly spaced
-            camera.unproject(i * stripe + stripe / 2))
-        const anglesToCast = diffRadians.map(x => x + angle)
-        const rays = []
-        for (let k = 0; k < rayCount; k++) {
-            const r = rays[k] = Game._raycast(grid, x, y, anglesToCast[k])
-            if (!r) continue
-            const i = r.lastIndex[0]
-            const j = r.lastIndex[1]
-            let cellHeight = gridHeights ? gridHeights[j][i] : 1
-            let cellBase = gridBases ? gridBases[j][i] : 0
-            const top = camera.project(r.pos[0], r.pos[1], cellHeight)
-            const bot = camera.project(r.pos[0], r.pos[1], cellBase)
-            if (!top || !bot) continue
-            const perp = top.perp
-            //if (Array.isArray(img)) img = img[+r.isHorizontal]
-            const sourceXgrid = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
-            r.t_u = r.flipped ? 1 - sourceXgrid : sourceXgrid
-            r.x = stripe * k
-            r.k = k
-            r.perp = perp
-            r.top = top.screenY | 0 + 1
-            r.bot = bot.screenY | 0
-            r.imgID = gridImageIDs[i]?.[j] || 0 //what teh actual fuck //i shall undo all this shitfuckery
-            r.atlasX = r.t_u + r.imgID
-            collected.push(r)
-
-        }
-
-        return {
-            collected, anglesToCast, rayCount, stripe, diffRadians,
-            // floorsDrawn: floorsStr.size
-        }
-    }
-
 
 
     //#endregion
@@ -688,6 +633,8 @@ class Cell {
     floorID = 0
     ceilID = 0
     isWall = false
+    /**@type {?HTMLCanvasElement} */
+    sticker = null
     constructor(x, y) {
         this.x = x
         this.y = y
@@ -832,8 +779,9 @@ class RaycastWorld {
     //#region render
     /**@param {CanvasRenderingContext2D} ctx @param {WebGL2RenderingContext} gl   */
     render(ctx, camera = this.camera) {
-        const collected = this.renderWorld(ctx, camera).collected
+        const { collected, collectedCPU } = this.renderWorld(ctx, camera)
         this.renderGL(ctx, camera, collected)
+        this.renderCPU(ctx, camera, collectedCPU)
         this.renderSprites(ctx, camera, collected)
     }
     //#endregion
@@ -850,6 +798,7 @@ class RaycastWorld {
         } = camera
         const stripe = this.PIXELPERSTRIPE
         const collected = []
+        const collectedCPU = []
         const { rayCount, diffRadians } = this
         const anglesToCast = diffRadians.map(x => x + angle)
         const rays = []
@@ -870,6 +819,7 @@ class RaycastWorld {
             const sourceXgrid = r.pos[+r.isHorizontal] % 1 //can't be negative: is also a grid coordinate
             const fracPart = r.flipped ? 1 - sourceXgrid : sourceXgrid
             r.t_u = fracPart
+            r.fracPart = fracPart
             r.x = stripe * k
             r.k = k
             r.perp = perp
@@ -877,14 +827,21 @@ class RaycastWorld {
             r.bot = bot.screenY | 0
             r.imgID = cell.texID
             r.atlasX = fracPart + r.imgID //wallTextureSize handled by gl
+            if (cell.sticker
+                && //cull the obivous
+                r.bot >= 0 && r.top <= this.screenH
+            ) collectedCPU.push(r)
         }
 
         return {
-            collected, anglesToCast, rayCount, stripe, diffRadians,
+            collected,
+            collectedCPU,
+            // anglesToCast, rayCount, stripe, diffRadians,
             // floorsDrawn: floorsStr.size
         }
     }
     //#endregion
+    //#region refreshCDT (Cell Data Texture)
     refreshCDT() {
         this.uCDT.write(
             new Float32Array(
@@ -892,6 +849,8 @@ class RaycastWorld {
             )
         )
     }
+    //#endregion
+    //#region initGL
     initGL({ AA, atlasIMG, floorAtlasIMG, ceilAtlasIMG, atlasSIZE, floorAtlasSIZE, ceilAtlasSIZE }) {
         const sm = this.sm = new ShaderManager(this.camera.screenW, this.camera.screenH, AA)
         const gl = this.gl = sm.gl
@@ -1000,6 +959,8 @@ class RaycastWorld {
         console.log("gl mode on")
 
     }
+    //#endregion
+    //#region renderGL
     renderGL(ctx, camera, collected) {
         this.uDDA.write(new Float32Array(
             collected.flatMap(r => [
@@ -1012,6 +973,36 @@ class RaycastWorld {
         ctx.drawImage(this.sm.canvas, 0, 0)
 
     }
+    //#endregion
+
+    //#region renderCPU
+    /**
+    * @param {CanvasRenderingContext2D} ctx
+    * @param {Camera} camera
+    * @param { ReturnType < RaycastWorld["renderWorld"] > ["collected"] } collectedCPU
+    */
+    renderCPU(ctx, camera, collectedCPU) {
+        const stripe = this.PIXELPERSTRIPE
+        for (const r of collectedCPU) {
+            const sticker = r.cell.sticker
+            ctx.drawImage(
+                sticker,
+                //src
+                r.t_u * sticker.width,
+                0,
+                sticker.width / this.rayCount,
+                sticker.height,
+                //dest
+                r.x,
+                r.top,
+                stripe,
+                r.bot - r.top,
+            )
+        }
+    }
+
+
+    //#endregion
 
     //#region renderSprites
     /**
