@@ -64,10 +64,9 @@ class Game extends GameCore {
         this.cropper.resize(this.atlas, this.atlas.width, this.atlas.height)
         const getGrad = (bri, sat) => {
             const canv = document.createElement("canvas")
-            canv.width = 256
-            canv.height = 256
+            canv.width = 4
+            canv.height = 4
             const ctx = canv.getContext("2d")
-            ctx.scale(64, 64)
             Array(16).fill().map((_, i) => {
                 ctx.fillStyle = `hsl(${360 / 16 * i} ${sat}% ${bri}%)`
                 ctx.fillRect(i % 4, Math.floor(i / 4), 1, 1)
@@ -77,9 +76,10 @@ class Game extends GameCore {
         this.rcw = new RaycastWorld(this.settings.viewWidth, this.settings.viewHeight, this.settings.mapCols, this.settings.mapRows,
             {
                 AA: true,
-                atlas: this.atlas,
-                floorAtlas: getGrad(10, 20),
-                ceilAtlas: getGrad(20, 40)
+                atlasIMG: this.atlas,
+                floorAtlasIMG: getGrad(20, 30),
+                ceilAtlasIMG: getGrad(30, 40),
+                atlasSIZE: 64, floorAtlasSIZE: 1, ceilAtlasSIZE: 1
             }
         )
         await this.initPlayer()

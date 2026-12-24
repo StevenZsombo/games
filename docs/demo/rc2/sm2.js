@@ -162,6 +162,16 @@ class ShaderManager {
         tex.type = "image"
         return tex
     }
+    /**@returns {ShaderTexture & {atlasInfo: {textureSize, width, texturesPerRow}}} */
+    createAtlas(image, textureSize = 64) { //pixels per texture
+        const tex = this.createTextureFromImage(image)
+        tex.atlasInfo = {
+            textureSize,
+            width: image.width,
+            texturesPerRow: image.width / textureSize,
+        }
+        return tex
+    }
 
     //#region Snippets
     static Snippets = {
@@ -706,8 +716,8 @@ class RaycastWorld {
     constructor(screenW, screenH, mapW, mapH, {
         PIXELPERSTRIPE = 1,
         AA = true,
-        atlas, floorAtlas, ceilAtlas,
-        wallTextureSize, floorTextureSize, ceilTextureSize
+        atlasIMG, floorAtlasIMG, ceilAtlasIMG,
+        atlasSIZE, floorAtlasSIZE, ceilAtlasSIZE,  //pixel per texture
     } = {}) {
         this.mapW = mapW
         this.mapH = mapH
@@ -715,49 +725,11 @@ class RaycastWorld {
         this.screenH = screenH
         this.grid = Cell.createGrid(mapW, mapH)
         this.camera = this.createNewCamera() //automatic
-        this.setPixelPerStripe(PIXELPERSTRIPE)
-        this.initAtlasesBlankIfNull(atlas, floorAtlas, ceilAtlas)
-        Object.assign({ wallTextureSize, floorTextureSize, ceilTextureSize }, this)
-        this.initGL(AA)
+        this.setStripeInfo(PIXELPERSTRIPE)
+        this.AA = AA
+        this.initGL({ AA, atlasIMG, floorAtlasIMG, ceilAtlasIMG, atlasSIZE, floorAtlasSIZE, ceilAtlasSIZE })
     }
-    initAtlasesBlankIfNull(atlas, floorAtlas, ceilAtlas) {
-        const getBlank = () => {
-            const blank = document.createElement("canvas")
-            blank.width = blank.height = 1
-            blank.getContext("2d").fillStyle = "purple"
-            blank.getContext("2d").fillRect(0, 0, 1, 1)
-            return blank
-        }
-        this.atlas = atlas ?? getBlank()
-        this.floorAtlas = floorAtlas ?? getBlank()
-        this.ceilAtlas = ceilAtlas ?? getBlank()
-    }
-    setAtlas(img, wallTextureSize = 64) {
-        this.wallTextureSize = wallTextureSize
-        this.atlas = img
-        this.atlasTexturesPerRow = img.width / wallTextureSize
-        const old = this.uAtlas
-        this.uAtlas = this.sm.createTextureFromImage(img)
-        old?.destroy()
-    }
-
-    setFloorAtlas(img, floorTextureSize = 64) {
-        this.floorTextureSize = floorTextureSize
-        this.floorAtlas = img
-        this.floorTexturesPerRow = img.width / floorTextureSize
-        const old = this.uFloorAtlas
-        this.uFloorAtlas = this.sm.createTextureFromImage(img)
-        old?.destroy()
-    }
-    setCeilAtlas(img, ceilTextureSize = 64) {
-        this.ceilTextureSize = ceilTextureSize
-        this.ceilAtlas = img
-        this.ceilTexturesPerRow = img.width / ceilTextureSize
-        const old = this.uCeilAtlas
-        this.uCeilAtlas = this.sm.createTextureFromImage(img)
-        old?.destroy()
-    }
-    setPixelPerStripe(PIXELPERSTRIPE = 1) {
+    setStripeInfo(PIXELPERSTRIPE = 1) {
         this.PIXELPERSTRIPE = PIXELPERSTRIPE
         this.rayCount = this.screenW / PIXELPERSTRIPE | 0
         this.diffRadians = Array.from({ length: this.rayCount }, (_, i) =>
@@ -860,7 +832,6 @@ class RaycastWorld {
     //#region render
     /**@param {CanvasRenderingContext2D} ctx @param {WebGL2RenderingContext} gl   */
     render(ctx, camera = this.camera) {
-        if (!this.atlas) return
         const collected = this.renderWorld(ctx, camera).collected
         this.renderGL(ctx, camera, collected)
         this.renderSprites(ctx, camera, collected)
@@ -921,7 +892,7 @@ class RaycastWorld {
             )
         )
     }
-    initGL(AA = true) {
+    initGL({ AA, atlasIMG, floorAtlasIMG, ceilAtlasIMG, atlasSIZE, floorAtlasSIZE, ceilAtlasSIZE }) {
         const sm = this.sm = new ShaderManager(this.camera.screenW, this.camera.screenH, AA)
         const gl = this.gl = sm.gl
 
@@ -932,10 +903,9 @@ class RaycastWorld {
         this.uDDA = sm.createTexture(
             this.rayCount
         )
-
-        this.setAtlas(this.atlas, this.wallTextureSize)
-        this.setFloorAtlas(this.floorAtlas, this.floorTextureSize)
-        this.setCeilAtlas(this.ceilAtlas, this.ceilTextureSize)
+        this.uAtlas = sm.createAtlas(atlasIMG, atlasSIZE)
+        this.uFloorAtlas = sm.createAtlas(floorAtlasIMG, floorAtlasSIZE)
+        this.uCeilAtlas = sm.createAtlas(ceilAtlasIMG, ceilAtlasSIZE)
 
         const cam = this.camera
         const prog = this.prog = sm.linkQuad(undefined, `
@@ -1018,11 +988,9 @@ class RaycastWorld {
                 camsh: (gl, l) => gl.uniform1f(l, cam.screenH),
                 campitch: (gl, l) => gl.uniform1f(l, cam.pitch),
                 camrad: (gl, l) => gl.uniform1f(l, cam.FOV_RADIANS),
-                atlasInfo: (gl, l) => gl.uniform4f(l, this.atlasTexturesPerRow, this.wallTextureSize, this.atlas.width, 0),
-                floorInfo: (gl, l) => gl.uniform4f(l, this.floorTexturesPerRow, this.floorTextureSize, this.floorAtlas.width, 0),
-                ceilInfo: (gl, l) => gl.uniform4f(l, this.ceilTexturesPerRow, this.ceilTextureSize, this.ceilAtlas.width, 0),
-                atlasTexturesPerRow: (gl, l) => gl.uniform1f(l, this.atlasTexturesPerRow),
-                wallTextureSize: (gl, l) => gl.uniform1f(l, this.wallTextureSize),
+                atlasInfo: (gl, l) => gl.uniform4f(l, this.uAtlas.atlasInfo.texturesPerRow, this.uAtlas.atlasInfo.textureSize, this.uAtlas.atlasInfo.width, 0),
+                floorInfo: (gl, l) => gl.uniform4f(l, this.uFloorAtlas.atlasInfo.texturesPerRow, this.uFloorAtlas.atlasInfo.textureSize, this.uFloorAtlas.atlasInfo.width, 0),
+                ceilInfo: (gl, l) => gl.uniform4f(l, this.uCeilAtlas.atlasInfo.texturesPerRow, this.uCeilAtlas.atlasInfo.textureSize, this.uCeilAtlas.atlasInfo.width, 0),
                 darkenFactor: (gl, l) => gl.uniform1f(l, this.darkenFactor),
             }
         }
@@ -1034,8 +1002,10 @@ class RaycastWorld {
     }
     renderGL(ctx, camera, collected) {
         this.uDDA.write(new Float32Array(
-            collected.flatMap(r => [r.top, r.bot,
-            r.isHorizontal ? r.atlasX : -r.atlasX
+            collected.flatMap(r => [
+                r.top,
+                r.bot,
+                r.isHorizontal ? r.atlasX : -r.atlasX
                 , 0])
         ))
         this.prog.run([this.uCDT, this.uDDA, this.uAtlas, this.uFloorAtlas, this.uCeilAtlas])
