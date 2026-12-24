@@ -120,6 +120,7 @@ class Game extends GameCore {
             this.remove_drawable(sprite)
             const ind = this.sprites.indexOf(sprite)
             if (ind !== -1) this.sprites.splice(ind, 1)
+            this.bullets.delete(sprite)
         }
         const conditions = {
             [8]: (x) => 100 % x == 0, //factor of 100,
@@ -133,9 +134,12 @@ class Game extends GameCore {
         }
         this.conditions = conditions
         console.log(conditions)
+        /**@type {Set<Sprite} */
+        this.bullets = new Set()
         const shoot = (sprite) => {
             if (this.cast == "") return
             if (!sprite) return
+            this.bullets.add(sprite)
             const speed = 0.005 //you can outrun it, hehe
             const [vx, vy] = [Math.cos, Math.sin].map(fn => fn(player.angle) * speed)
             const grid = this.grid
@@ -166,7 +170,14 @@ class Game extends GameCore {
             this.keyboarder.on_keydownDict[x] = () => append(x)
         })
         this.keyboarder.on_keydownDict["c"] = () => shoot(sprite)
+        this.bulletCollisionsDrawable = {
+            update: (dt) => {
+
+            }
+        }
+        this.add_drawable(this.bulletCollisionsDrawable, 9)
     }
+
     async initPlayer() {
         this.player =
             Object.assign(this.rcw.camera, {
@@ -669,8 +680,23 @@ class Game extends GameCore {
         ) this.player.y = ny
 
     }
+    annihilate(sprite) {
+        //I think I'm ready to cook!
+
+    }
+    spriteUpdateStuff(dt) {
+        this.bullets.forEach(b => {
+            for (let i = this.sprites.length - 1; i >= 0; i--) {
+                if (b.colliderect(this.sprites[i])) {
+                    this.annihilate(this.sprites[i])
+                    this.sprites.splice(i, 1)
+                }
+            }
+        })
+    }
     update_more(dt) {
         this.sprites?.forEach(s => s.update?.(dt))
+        this.spriteUpdateStuff(dt)
         this.godmode()
         if (!this.player) return
         const h = this.keyboarder.heldLower
