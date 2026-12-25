@@ -155,10 +155,12 @@ class Game extends GameCore {
                 if (!cell) { destroy(copy) }
                 else if (cell.isWall === true) {
                     if (conditions[cell.texID]?.(this.value)) { cell.isWall = false; grid[j][i] = false }
+                    /*
                     console.log(j, i,
                         cell,
                         cell.isWall,
                         conditions[cell.texID]?.toString())
+                        */
                     destroy(copy)
                 }
             }
