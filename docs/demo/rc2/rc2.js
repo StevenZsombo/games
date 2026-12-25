@@ -61,6 +61,7 @@ class Game extends GameCore {
 
     async initialize_async() {
         // this.atlas = await Cropper.loadImageToNewCanvasPromise("atlas.png")
+        MAP = await getMAP()
         this.atlas = await Cropper.loadImageToNewCanvasPromise("tilesetexcerpt.png")
         this.cropper.resize(this.atlas, this.atlas.width, this.atlas.height)
         const getGrad = (bri, sat) => {
@@ -444,58 +445,63 @@ class Game extends GameCore {
 
     async initSprites() {
         this.sprites = this.rcw.sprites
-        const drawAllSprites = (ctx) => {
-            this.drawSprites(ctx, this.sprites, this.player) //this bit does not
-            /*
-                        this.sprites.values().forEach(s => //this bit works
-                            this.drawSprite(ctx, s, this.player
-            
-                            ))
-            */
-        }
-        this.viewer.add_drawable({ draw: drawAllSprites }, 6) //above the stripes
+        /*
+           this.viewer.add_drawable({ draw: drawAllSprites }, 6) //above the stripes
+   
+           const img = await Cropper.loadImagePromise("enemy.png")
+           const s = new Sprite(0, 0, .3, .3)
+           s.topleftatV(this.player)
+           s.img = img
+           this.sprites.push(s)
+           s.speed = 1 / 1000
+           s.update = (dt) => {
+               if (s.speed <= 0) return
+               const dx = s.x - this.player.x
+               const dy = s.y - this.player.y
+               const mag = Math.hypot(dx, dy)
+               if (mag < .25) return
+               const radius = s.width / 2
+               const corners = [[radius, radius], [radius, -radius], [-radius, radius], [-radius, -radius]]
+               const ny = s.y - dy * dt * s.speed / mag
+               if (corners.every(x => this.g(ny + x[1] | 0, s.x + x[0] | 0, false))) s.y = ny
+               const nx = s.x - dx * dt * s.speed / mag
+               if (corners.every(x => this.g(s.y + x[1] | 0, nx + x[0] | 0, false))) s.x = nx
+           }
+           s.z = 0 //on the floor
+           const freeCells = this.grid.flatMap((r, j) => r.map((c, i) => [j, i, c]))
+               .filter(x => !x[2])
+               .map(x => x.slice(0, 2))
+           while (this.sprites.length < 2000) {
+               const s = new Sprite(0, 0, .3, .3)
+               // s.topleftat(MM.random(0, this.settings.mapCols), MM.random(0, this.settings.mapCols))
+   
+               s.z = 0
+               const where = MM.choice(freeCells)
+               s.x = where[1] + .5
+               s.y = where[0] + .5
+               this.cropper.recolor(img, [255, 0, 0], [0, 0, 0].map(_ => MM.randomInt(100, 255)))
+               s.img = this.cropper.asNewCanvas()
+               this.sprites.push(s)
+           }
+           this.keyboarder.on_keyupDict["x"] = () => { s.speed *= -1 }
+   */
 
-        const img = await Cropper.loadImagePromise("enemy.png")
-        const s = new Sprite(0, 0, .3, .3)
-        s.topleftatV(this.player)
-        s.img = img
-        this.sprites.push(s)
-        s.speed = 1 / 1000
-        s.update = (dt) => {
-            if (s.speed <= 0) return
-            const dx = s.x - this.player.x
-            const dy = s.y - this.player.y
-            const mag = Math.hypot(dx, dy)
-            if (mag < .25) return
-            /*
-            if (this.g(ny | 0, s.x | 0, false)) s.y = ny
-            const nx = s.x - dx * dt * s.speed / mag
-            if (this.g(s.y | 0, nx | 0, false)) s.x = nx
-            */
-            const radius = s.width / 2
-            const corners = [[radius, radius], [radius, -radius], [-radius, radius], [-radius, -radius]]
-            const ny = s.y - dy * dt * s.speed / mag
-            if (corners.every(x => this.g(ny + x[1] | 0, s.x + x[0] | 0, false))) s.y = ny
-            const nx = s.x - dx * dt * s.speed / mag
-            if (corners.every(x => this.g(s.y + x[1] | 0, nx + x[0] | 0, false))) s.x = nx
-        }
-        s.z = 0 //on the floor
-        const freeCells = this.grid.flatMap((r, j) => r.map((c, i) => [j, i, c]))
-            .filter(x => !x[2])
-            .map(x => x.slice(0, 2))
-        while (this.sprites.length < 2000) {
-            const s = new Sprite(0, 0, .3, .3)
-            // s.topleftat(MM.random(0, this.settings.mapCols), MM.random(0, this.settings.mapCols))
+        MAP.enemies.forEach((tex, k) => {
+            const w = MAP.json.width
+            const [x, y] = MM.KtoIJ(k, w)
 
-            s.z = 0
-            const where = MM.choice(freeCells)
-            s.x = where[1] + .5
-            s.y = where[0] + .5
-            this.cropper.recolor(img, [255, 0, 0], [0, 0, 0].map(_ => MM.randomInt(100, 255)))
-            s.img = this.cropper.asNewCanvas()
-            this.sprites.push(s)
-        }
-        this.keyboarder.on_keyupDict["x"] = () => { s.speed *= -1 }
+            if (tex) {
+                const s = new Sprite(x + .5, y + .5, .5, .5)
+                s.z = 0
+                s.img = this.cropper.crop(this.atlas, new Rect(
+                    ...MM.KtoIJ(tex - 1, this.rcw.uAtlas.atlasInfo.texturesPerRow).concat(1, 1).map(q => q * MAP.json.tilewidth)
+                ))
+                const evenorodd = +(Math.random() < .5)
+                s.txt = ["Even", "Odd"][evenorodd]
+                s.weakness = [x => !(x % 2), x => x % 2][evenorodd]
+                this.rcw.sprites.push(s)
+            }
+        })
 
         this.keyboarder.on_keyupDict["q"] = () => {
             const r = this.raycast(0)
@@ -712,7 +718,9 @@ class Game extends GameCore {
         this.bullets.forEach(b => {
             for (let i = this.sprites.length - 1; i >= 0; i--) {
                 if (b.colliderect(this.sprites[i])) {
-                    this.annihilate(this.sprites[i])
+                    const sprite = this.sprites[i]
+                    if (sprite.weakness && !(sprite.weakness(b.value))) continue
+                    this.annihilate(sprite)
                     this.sprites.splice(i, 1)
                 }
             }

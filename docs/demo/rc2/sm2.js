@@ -162,7 +162,11 @@ class ShaderManager {
         tex.type = "image"
         return tex
     }
-    /**@returns {ShaderTexture & {atlasInfo: {textureSize, width, texturesPerRow}}} */
+    /**
+   * @param {HTMLCanvasElement|HTMLImageElement} image
+   * @param {number} [textureSize=64]
+   * @returns {ReturnType<ShaderManager["createTextureFromImage"]> & {atlasInfo: {textureSize: number, width: number, texturesPerRow: number, rows: number}}}
+   */
     createAtlas(image, textureSize = 64) { //pixels per texture
         const tex = this.createTextureFromImage(image)
         tex.atlasInfo = {
@@ -661,7 +665,7 @@ class RaycastWorld {
     darkenFactor = .9
     /**@type {Sprite[]} */
     sprites = []
-    /**@param {(sm:ShaderManager) => [ShaderTexture, ?ShaderTexture, ?ShaderTexture]} makeWFCatlasesFunc - Returns an array of 3 atlases (wall,floor,ceiling) */
+    /**@param {(sm:ShaderManager) => [ReturnType<ShaderManager["createAtlas"]>,?ReturnType<ShaderManager["createAtlas"]>,?ReturnType[ShaderManager["createAtlas"]]>]} makeWFCatlasesFunc - Returns an array of 3 atlases (wall,floor,ceiling) */
     constructor(screenW, screenH, mapW, mapH,
         makeWFCatlasesFunc,
         {
@@ -864,6 +868,7 @@ class RaycastWorld {
         this.uDDA = sm.createTexture(
             this.rayCount
         )
+        /**@type {ReturnType<ShaderManager["createAtlas"]>[]} */
         const atlases = makeWFCatlasesFunc(sm)
         this.uAtlas = atlases[0]
         this.uFloorAtlas = atlases[1] ?? atlases[0]
@@ -974,7 +979,7 @@ class RaycastWorld {
                 r.top,
                 r.bot,
                 r.atlasX,
-                (r.isHorizontal ? this.darkenFactor : 1) *
+                (r.isHorizontal ? .8 : 1) *
                 1 - (MM.clamp(r.perp, 3, 30) - 3) / (30 - 3)
             ])
         ))
@@ -1026,6 +1031,7 @@ class RaycastWorld {
         const { FOV_RADIANS, screenH, screenW } = camera
         const halfFOV_RADIANS = 0.5 * FOV_RADIANS
         const projs = new Map()
+        /**@type {[perp:number, Sprite][]} */
         const spritesFilteredAndSorted = []
         spritesArr.forEach(s => {
             const proj = camera.project(s.x, s.y, s.z ?? 0, {
@@ -1044,8 +1050,12 @@ class RaycastWorld {
             spritesFilteredAndSorted.push([proj.perp, s])
         })
         spritesFilteredAndSorted.sort((a, b) => b[0] - a[0])
+        this.spritesFilteredAndSorted = spritesFilteredAndSorted
+        ctx.textAlign = "center"
+        ctx.textBaseline = "middle"
         spritesFilteredAndSorted.forEach((info) => {
             const s = info[1]
+            if (!s.img) return console.error("no img for sprite", s)
             const proj = projs.get(s)
             const { screenX, screenY, diff, horizon, pixelsPerRadian, halfSpriteWidth, perp, w } = proj
             const h = (s.height * screenH) / perp
@@ -1093,8 +1103,13 @@ class RaycastWorld {
                 remainingWidth,
                 h
             )
+            if (s.txt) {
+                ctx.fillStyle = s.txtColor
+                const fontSize = h * 0.5
+                ctx.font = `${fontSize}px mySerif`
+                ctx.fillText(s.txt, screenX, top - fontSize)
+            }
         })
-        this.spritesFilteredAndSorted = spritesFilteredAndSorted
     }
     //#endregion
 }
@@ -1106,6 +1121,9 @@ class RaycastWorld {
 class Sprite extends Rect {
     img = null
     z = 0
+    txt = null
+    txtColor = "red"
+    weakness = null
 
 }
 //#endregion
