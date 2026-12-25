@@ -60,7 +60,8 @@ class Game extends GameCore {
     }
 
     async initialize_async() {
-        this.atlas = await Cropper.loadImageToNewCanvasPromise("atlas.png")
+        // this.atlas = await Cropper.loadImageToNewCanvasPromise("atlas.png")
+        this.atlas = await Cropper.loadImageToNewCanvasPromise("tilesetexcerpt.png")
         this.cropper.resize(this.atlas, this.atlas.width, this.atlas.height)
         const getGrad = (bri, sat) => {
             const canv = document.createElement("canvas")
@@ -73,16 +74,35 @@ class Game extends GameCore {
             })
             return canv
         }
+        this.settings.mapCols = MAP.json.width
+        this.settings.mapRows = MAP.json.height
         this.rcw = new RaycastWorld(this.settings.viewWidth, this.settings.viewHeight, this.settings.mapCols, this.settings.mapRows,
          /**@param {ShaderManager} sm */(sm) => {
-                return [sm.createAtlas(this.atlas, 64), sm.createAtlas(getGrad(20, 40), 1)]
+                return [sm.createAtlas(this.atlas, 32)]
             },
             {
                 AA: true,
 
             }
         )
+        this.createMap = () => {
+            const [fW, fF, fC] = [MAP.wall, MAP.floor, MAP.ceil].map(a =>
+                a.flat().map(x => Math.max(0, x - 1)))
+
+            this.rcw.grid.flat().forEach((x, i) => {
+                x.texID = fW[i]
+                x.isWall = !!fW[i]
+                x.floorID = fF[i]
+                x.ceilID = fC[i]
+            })
+            this.grid = this.rcw.grid.map(x => x.map(y => y.isWall))
+            this.rcw.refreshCDT()
+
+        }
         await this.initPlayer()
+        this.player.x = 2.5
+        this.player.y = 2.5
+
         console.log(this.rcw.uAtlas)
         await this.initSprites()
         await this.initCasting()
@@ -111,7 +131,7 @@ class Game extends GameCore {
             }
             if (this.cast.length < 10) this.cast += x
             sprite.latexManager.tex =
-                String.raw`\bbox[5px, border: 2px solid gray]{\color{red}{${this.cast}}}`
+                String.raw`\bbox[5px, border: 2px solid yellow]{\color{red}{${this.cast}}}`
             // String.raw`\color{gray}{${this.cast}}\color{black}{\llap{\raise{1px}{${this.cast}}}\raise{2px}{${this.cast}}}` //nope
             // String.raw`\style{text-shadow: 2px 2px 0 #888; font-size: 2em;}{${this.cast}}`
 
@@ -198,6 +218,7 @@ class Game extends GameCore {
         this.arr = () => this.grid.flatMap((x, i) => x.map((v, j) => [j, i, v]))
 
 
+        /*
         this.createMap = () => {
             this.bsp = MM.bsp({ cols: this.settings.mapCols, rows: this.settings.mapRows, iterations: 8, minSize: 5 })
             this.grid = this.bsp.gridWithWallsTrue
@@ -220,6 +241,7 @@ class Game extends GameCore {
             this.rcw.refreshCDT()
             this.player.reset()
         }
+        */
         this.createMap()
 
 

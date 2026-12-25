@@ -169,6 +169,7 @@ class ShaderManager {
             textureSize,
             width: image.width,
             texturesPerRow: image.width / textureSize,
+            rows: image.height / textureSize,
         }
         return tex
     }
@@ -657,7 +658,7 @@ class Cell {
 
 //#region RaycastWorld
 class RaycastWorld {
-    darkenFactor = .95
+    darkenFactor = .9
     /**@type {Sprite[]} */
     sprites = []
     /**@param {(sm:ShaderManager) => [ShaderTexture, ?ShaderTexture, ?ShaderTexture]} makeWFCatlasesFunc - Returns an array of 3 atlases (wall,floor,ceiling) */
@@ -906,6 +907,8 @@ class RaycastWorld {
                 float textureSize = whichAtlasInfo.y;
                 float atlasOffY = floor(uv.x / texturesPerRow);
                 float atlasOffX = uv.x - atlasOffY * texturesPerRow;
+                atlasOffY = whichAtlasInfo.z - 1.0 - atlasOffY;
+                // atlasOffX = atlasOffX - 1.0; //was a tiled error!
                 atlasOffY *= textureSize;
                 atlasOffX *= textureSize;
                 return texelFetch(whichAtlas, ivec2(atlasOffX, atlasOffY + uv.y * textureSize), 0);
@@ -949,9 +952,9 @@ class RaycastWorld {
                 camsh: (gl, l) => gl.uniform1f(l, cam.screenH),
                 campitch: (gl, l) => gl.uniform1f(l, cam.pitch),
                 camrad: (gl, l) => gl.uniform1f(l, cam.FOV_RADIANS),
-                atlasInfo: (gl, l) => gl.uniform4f(l, this.uAtlas.atlasInfo.texturesPerRow, this.uAtlas.atlasInfo.textureSize, this.uAtlas.atlasInfo.width, 0),
-                floorInfo: (gl, l) => gl.uniform4f(l, this.uFloorAtlas.atlasInfo.texturesPerRow, this.uFloorAtlas.atlasInfo.textureSize, this.uFloorAtlas.atlasInfo.width, 0),
-                ceilInfo: (gl, l) => gl.uniform4f(l, this.uCeilAtlas.atlasInfo.texturesPerRow, this.uCeilAtlas.atlasInfo.textureSize, this.uCeilAtlas.atlasInfo.width, 0),
+                atlasInfo: (gl, l) => gl.uniform4f(l, this.uAtlas.atlasInfo.texturesPerRow, this.uAtlas.atlasInfo.textureSize, this.uAtlas.atlasInfo.rows, 0),
+                floorInfo: (gl, l) => gl.uniform4f(l, this.uFloorAtlas.atlasInfo.texturesPerRow, this.uFloorAtlas.atlasInfo.textureSize, this.uFloorAtlas.atlasInfo.rows, 0),
+                ceilInfo: (gl, l) => gl.uniform4f(l, this.uCeilAtlas.atlasInfo.texturesPerRow, this.uCeilAtlas.atlasInfo.textureSize, this.uCeilAtlas.atlasInfo.rows, 0),
                 darkenFactor: (gl, l) => gl.uniform1f(l, this.darkenFactor),
             }
         }
