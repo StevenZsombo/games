@@ -131,9 +131,11 @@ const MAP = (() => {
 
 
     const find = str => json.layers.find(x => x.name == str).data
-    const need = "wall floor ceil".split(" ")
+    // const need = "wall floor ceil".split(" ")
     return {
-        ...Object.fromEntries(need.map(x => [x, find(x)])),
+        wall: find("wall"),
+        floor: find("floor"),
+        ceil: find("ceil"),
         json
     }
 })()

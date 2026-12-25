@@ -93,7 +93,7 @@ class Game extends GameCore {
                 x.texID = fW[i]
                 x.isWall = !!fW[i]
                 x.floorID = fF[i]
-                x.ceilID = fC[i]
+                x.ceilID = fC[i] || fF[i]
             })
             this.grid = this.rcw.grid.map(x => x.map(y => y.isWall))
             this.rcw.refreshCDT()

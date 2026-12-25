@@ -927,9 +927,11 @@ class RaycastWorld {
                     return;
                 }
                 if (co.y < rrr.y){ //wall
-                    float darkenHere = rrr.z < 0.0 ? 1.0 : darkenFactor;
-                    color = grab(uAtlas, atlasInfo, vec2(abs(rrr.z),(co.y-rrr.y)/(rrr.x-rrr.y)));
-                    color.rgb *= darkenHere; //darken
+                    // float darkenHere = rrr.z < 0.0 ? 1.0 : darkenFactor;
+                    // color = grab(uAtlas, atlasInfo, vec2(abs(rrr.z),(co.y-rrr.y)/(rrr.x-rrr.y)));
+                    color = grab(uAtlas, atlasInfo, vec2(rrr.z,(co.y-rrr.y)/(rrr.x-rrr.y)));
+                    // color.rgb *= darkenHere; //darken
+                    color.rgb *= rrr.w;
                     return;
                 }
                 // floor
@@ -971,8 +973,10 @@ class RaycastWorld {
             collected.flatMap(r => [
                 r.top,
                 r.bot,
-                r.isHorizontal ? r.atlasX : -r.atlasX
-                , 0])
+                r.atlasX,
+                (r.isHorizontal ? this.darkenFactor : 1) *
+                1 - (MM.clamp(r.perp, 3, 30) - 3) / (30 - 3)
+            ])
         ))
         this.prog.run([this.uCDT, this.uDDA, this.uAtlas, this.uFloorAtlas, this.uCeilAtlas])
         ctx.drawImage(this.sm.canvas, 0, 0)
