@@ -660,12 +660,13 @@ class RaycastWorld {
     darkenFactor = .95
     /**@type {Sprite[]} */
     sprites = []
-    constructor(screenW, screenH, mapW, mapH, {
-        PIXELPERSTRIPE = 1,
-        AA = true,
-        atlasIMG, floorAtlasIMG, ceilAtlasIMG,
-        atlasSIZE, floorAtlasSIZE, ceilAtlasSIZE,  //pixel per texture
-    } = {}) {
+    /**@param {(sm:ShaderManager) => [ShaderTexture, ?ShaderTexture, ?ShaderTexture]} makeWFCatlasesFunc - Returns an array of 3 atlases (wall,floor,ceiling) */
+    constructor(screenW, screenH, mapW, mapH,
+        makeWFCatlasesFunc,
+        {
+            PIXELPERSTRIPE = 1,
+            AA = true,
+        } = {}) {
         this.mapW = mapW
         this.mapH = mapH
         this.screenW = screenW
@@ -674,7 +675,7 @@ class RaycastWorld {
         this.camera = this.createNewCamera() //automatic
         this.setStripeInfo(PIXELPERSTRIPE)
         this.AA = AA
-        this.initGL({ AA, atlasIMG, floorAtlasIMG, ceilAtlasIMG, atlasSIZE, floorAtlasSIZE, ceilAtlasSIZE })
+        this.initGL({ AA, makeWFCatlasesFunc })
     }
     setStripeInfo(PIXELPERSTRIPE = 1) {
         this.PIXELPERSTRIPE = PIXELPERSTRIPE
@@ -851,7 +852,7 @@ class RaycastWorld {
     }
     //#endregion
     //#region initGL
-    initGL({ AA, atlasIMG, floorAtlasIMG, ceilAtlasIMG, atlasSIZE, floorAtlasSIZE, ceilAtlasSIZE }) {
+    initGL({ AA, makeWFCatlasesFunc }) {
         const sm = this.sm = new ShaderManager(this.camera.screenW, this.camera.screenH, AA)
         const gl = this.gl = sm.gl
 
@@ -862,9 +863,10 @@ class RaycastWorld {
         this.uDDA = sm.createTexture(
             this.rayCount
         )
-        this.uAtlas = sm.createAtlas(atlasIMG, atlasSIZE)
-        this.uFloorAtlas = sm.createAtlas(floorAtlasIMG, floorAtlasSIZE)
-        this.uCeilAtlas = sm.createAtlas(ceilAtlasIMG, ceilAtlasSIZE)
+        const atlases = makeWFCatlasesFunc(sm)
+        this.uAtlas = atlases[0]
+        this.uFloorAtlas = atlases[1] ?? atlases[0]
+        this.uCeilAtlas = atlases[2] ?? atlases[1] ?? atlases[0]
 
         const cam = this.camera
         const prog = this.prog = sm.linkQuad(undefined, `

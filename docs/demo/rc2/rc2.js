@@ -74,12 +74,12 @@ class Game extends GameCore {
             return canv
         }
         this.rcw = new RaycastWorld(this.settings.viewWidth, this.settings.viewHeight, this.settings.mapCols, this.settings.mapRows,
+         /**@param {ShaderManager} sm */(sm) => {
+                return [sm.createAtlas(this.atlas, 64), sm.createAtlas(getGrad(20, 40), 1)]
+            },
             {
                 AA: true,
-                atlasIMG: this.atlas,
-                floorAtlasIMG: getGrad(20, 30),
-                ceilAtlasIMG: getGrad(30, 40),
-                atlasSIZE: 64, floorAtlasSIZE: 1, ceilAtlasSIZE: 1
+
             }
         )
         await this.initPlayer()
