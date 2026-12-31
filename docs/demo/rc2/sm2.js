@@ -1103,6 +1103,22 @@ class RaycastWorld {
                 remainingWidth,
                 h
             )
+            if (s.aboveImg) {
+                const aboveImg = s.aboveImg
+                const displayW = remainingWidth / w * aboveImg.width
+                const aboveH = remainingWidth * (aboveImg.height / displayW)
+                ctx.drawImage(
+                    aboveImg,
+                    (startingPos - fullStartX) / w * aboveImg.width,
+                    0,
+                    displayW,
+                    aboveImg.height,
+                    startingPos,
+                    top - aboveH,
+                    remainingWidth,
+                    aboveH
+                )
+            }
             if (s.txt) {
                 ctx.fillStyle = s.txtColor
                 const fontSize = h * 0.5
@@ -1120,6 +1136,7 @@ class RaycastWorld {
 //#region Sprite
 class Sprite extends Rect {
     img = null
+    aboveImg = null
     z = 0
     txt = null
     txtColor = "red"
