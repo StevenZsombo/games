@@ -250,23 +250,32 @@ class Game extends GameCore {
                     const [vA, vB, vmBS, vT] = fields.map(x => x.getValue())
                     const byParam = [[vA, a], [vB, b], [vmBS, -b * s], [vT, t]].every(x => Math.abs(x[0] - x[1]) < stgs.tolerance)
                     if (byParam || !stgs.allowVictoryByAlternateValues) return byParam
+                    const red = game.plt.pltMore[0].func
                     const blue = game.plt.pltMore[2].func
-                    const tgt = game.plt.pltMore[0].func
+                    const hlpts = game.plt.pltMore[0].highlightedPoints
+                    const minX = Math.min(...hlpts.map(x => x[0]))
+                    const maxX = Math.max(...hlpts.map(x => x[0]))
                     const xs =
-                        // stgs.randomType = "Trig" ?
-                        // [...MM.range(-30, 30).map(x => x / 10)] //check closer for trig
-                        // :
-                        stgs.alternateVictoryCheckForX
+                        Array.from({ length: 100 }, (_, i) => minX + i / 100 * (maxX - minX))
+                    // stgs.randomType = "Trig" ?
+                    // [...MM.range(-10, 10).map(x => x / 10)] //check closer for trig
+                    // :
+                    // stgs.alternateVictoryCheckForX //now depr
+                    console.log("alternate victory xs = ", xs)
                     const alternate = xs.every(x =>
                         (!Number.isFinite(blue(x)) && !Number.isFinite(tgt(x))) || //both undef OR
+                        //makes tangent uncheckable sadly
                         (
-                            Number.isFinite(blue(x)) && Number.isFinite(tgt(x)) && //both def and close
-                            (Math.abs(blue(x) - tgt(x)) < stgs.alternateVictoryTolerance)
-                        )
+                            Number.isFinite(blue(x)) && Number.isFinite(red(x)) && //both def and close
+
+                            ((Math.abs(blue(x) - red(x)) < stgs.alternateVictoryTolerance)
+                                // ||
+                                // (Math.abs(blue(x)) > 1e3 && Math.abs(red(x)) > 1e3)
+                            ))
                     )
                     if (alternate) {
                         console.log("victory by alternate method, validated by:")
-                        console.log(xs.map(x => [blue(x), tgt(x)]))
+                        console.log(xs.map(x => [blue(x), red(x)]))
                     }
                     return alternate
 
@@ -1005,7 +1014,8 @@ class Game extends GameCore {
             const rTypes = rBG.splitCol(1.5, 1, 1, 1, 1).map(Button.fromRect)
             rTypes[0].transparent = true
             rTypes.forEach((x, i) => x.txt = ["Type:", "Squiggly", "Poly",
-                location.search.includes("trig") ? "Trig" : "Any"
+                // location.search.includes("trig") ? "Trig" : "Any"
+                "Trig"
                 , "Any"][i])
             rTypes.forEach(x => x.interactable = stgs.canChangeRandomType)
 

@@ -4,7 +4,7 @@ var stgs = {
     stage: -1, //-1 for level selector
     victories: [],
     allowVictoryByAlternateValues: true,// true, //yet to be implemented
-    alternateVictoryCheckForX: [...MM.range(-200, 200).map(x => x / 10)],
+    alternateVictoryCheckForX: Array.from({ length: 400 }, (_, i) => (i - 200) / 10),
     alternateVictoryTolerance: 0.02,
     randomLevelData: null,
     labelPoints: true,
@@ -98,5 +98,9 @@ const changelogGlobal =
     $
     2025.12.04.
     Alternate but correct solutions are now accepted (checked for 10 points)
-    Removed sec and coses from random trig
+    Removed sec and cosec from random trig
+    $
+    2026.12.31.
+    Alternate solutions are now accepted a bit better, only checking between the blue points.
+    y=tan(x) remains practically uncheckable, unfortunately.
     `
