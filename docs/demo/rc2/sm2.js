@@ -162,13 +162,18 @@ class ShaderManager {
         tex.type = "image"
         return tex
     }
-    /**@returns {ShaderTexture & {atlasInfo: {textureSize, width, texturesPerRow}}} */
+    /**
+   * @param {HTMLCanvasElement|HTMLImageElement} image
+   * @param {number} [textureSize=64]
+   * @returns {ReturnType<ShaderManager["createTextureFromImage"]> & {atlasInfo: {textureSize: number, width: number, texturesPerRow: number, rows: number}}}
+   */
     createAtlas(image, textureSize = 64) { //pixels per texture
         const tex = this.createTextureFromImage(image)
         tex.atlasInfo = {
             textureSize,
             width: image.width,
             texturesPerRow: image.width / textureSize,
+            rows: image.height / textureSize,
         }
         return tex
     }
@@ -657,15 +662,16 @@ class Cell {
 
 //#region RaycastWorld
 class RaycastWorld {
-    darkenFactor = .95
+    darkenFactor = .9
     /**@type {Sprite[]} */
     sprites = []
-    constructor(screenW, screenH, mapW, mapH, {
-        PIXELPERSTRIPE = 1,
-        AA = true,
-        atlasIMG, floorAtlasIMG, ceilAtlasIMG,
-        atlasSIZE, floorAtlasSIZE, ceilAtlasSIZE,  //pixel per texture
-    } = {}) {
+    /**@param {(sm:ShaderManager) => [ReturnType<ShaderManager["createAtlas"]>,?ReturnType<ShaderManager["createAtlas"]>,?ReturnType[ShaderManager["createAtlas"]]>]} makeWFCatlasesFunc - Returns an array of 3 atlases (wall,floor,ceiling) */
+    constructor(screenW, screenH, mapW, mapH,
+        makeWFCatlasesFunc,
+        {
+            PIXELPERSTRIPE = 1,
+            AA = true,
+        } = {}) {
         this.mapW = mapW
         this.mapH = mapH
         this.screenW = screenW
@@ -674,7 +680,7 @@ class RaycastWorld {
         this.camera = this.createNewCamera() //automatic
         this.setStripeInfo(PIXELPERSTRIPE)
         this.AA = AA
-        this.initGL({ AA, atlasIMG, floorAtlasIMG, ceilAtlasIMG, atlasSIZE, floorAtlasSIZE, ceilAtlasSIZE })
+        this.initGL({ AA, makeWFCatlasesFunc })
     }
     setStripeInfo(PIXELPERSTRIPE = 1) {
         this.PIXELPERSTRIPE = PIXELPERSTRIPE
@@ -851,7 +857,7 @@ class RaycastWorld {
     }
     //#endregion
     //#region initGL
-    initGL({ AA, atlasIMG, floorAtlasIMG, ceilAtlasIMG, atlasSIZE, floorAtlasSIZE, ceilAtlasSIZE }) {
+    initGL({ AA, makeWFCatlasesFunc }) {
         const sm = this.sm = new ShaderManager(this.camera.screenW, this.camera.screenH, AA)
         const gl = this.gl = sm.gl
 
@@ -862,9 +868,11 @@ class RaycastWorld {
         this.uDDA = sm.createTexture(
             this.rayCount
         )
-        this.uAtlas = sm.createAtlas(atlasIMG, atlasSIZE)
-        this.uFloorAtlas = sm.createAtlas(floorAtlasIMG, floorAtlasSIZE)
-        this.uCeilAtlas = sm.createAtlas(ceilAtlasIMG, ceilAtlasSIZE)
+        /**@type {ReturnType<ShaderManager["createAtlas"]>[]} */
+        const atlases = makeWFCatlasesFunc(sm)
+        this.uAtlas = atlases[0]
+        this.uFloorAtlas = atlases[1] ?? atlases[0]
+        this.uCeilAtlas = atlases[2] ?? atlases[1] ?? atlases[0]
 
         const cam = this.camera
         const prog = this.prog = sm.linkQuad(undefined, `
@@ -904,6 +912,8 @@ class RaycastWorld {
                 float textureSize = whichAtlasInfo.y;
                 float atlasOffY = floor(uv.x / texturesPerRow);
                 float atlasOffX = uv.x - atlasOffY * texturesPerRow;
+                atlasOffY = whichAtlasInfo.z - 1.0 - atlasOffY;
+                // atlasOffX = atlasOffX - 1.0; //was a tiled error!
                 atlasOffY *= textureSize;
                 atlasOffX *= textureSize;
                 return texelFetch(whichAtlas, ivec2(atlasOffX, atlasOffY + uv.y * textureSize), 0);
@@ -922,9 +932,11 @@ class RaycastWorld {
                     return;
                 }
                 if (co.y < rrr.y){ //wall
-                    float darkenHere = rrr.z < 0.0 ? 1.0 : darkenFactor;
-                    color = grab(uAtlas, atlasInfo, vec2(abs(rrr.z),(co.y-rrr.y)/(rrr.x-rrr.y)));
-                    color.rgb *= darkenHere; //darken
+                    // float darkenHere = rrr.z < 0.0 ? 1.0 : darkenFactor;
+                    // color = grab(uAtlas, atlasInfo, vec2(abs(rrr.z),(co.y-rrr.y)/(rrr.x-rrr.y)));
+                    color = grab(uAtlas, atlasInfo, vec2(rrr.z,(co.y-rrr.y)/(rrr.x-rrr.y)));
+                    // color.rgb *= darkenHere; //darken
+                    color.rgb *= rrr.w;
                     return;
                 }
                 // floor
@@ -947,9 +959,9 @@ class RaycastWorld {
                 camsh: (gl, l) => gl.uniform1f(l, cam.screenH),
                 campitch: (gl, l) => gl.uniform1f(l, cam.pitch),
                 camrad: (gl, l) => gl.uniform1f(l, cam.FOV_RADIANS),
-                atlasInfo: (gl, l) => gl.uniform4f(l, this.uAtlas.atlasInfo.texturesPerRow, this.uAtlas.atlasInfo.textureSize, this.uAtlas.atlasInfo.width, 0),
-                floorInfo: (gl, l) => gl.uniform4f(l, this.uFloorAtlas.atlasInfo.texturesPerRow, this.uFloorAtlas.atlasInfo.textureSize, this.uFloorAtlas.atlasInfo.width, 0),
-                ceilInfo: (gl, l) => gl.uniform4f(l, this.uCeilAtlas.atlasInfo.texturesPerRow, this.uCeilAtlas.atlasInfo.textureSize, this.uCeilAtlas.atlasInfo.width, 0),
+                atlasInfo: (gl, l) => gl.uniform4f(l, this.uAtlas.atlasInfo.texturesPerRow, this.uAtlas.atlasInfo.textureSize, this.uAtlas.atlasInfo.rows, 0),
+                floorInfo: (gl, l) => gl.uniform4f(l, this.uFloorAtlas.atlasInfo.texturesPerRow, this.uFloorAtlas.atlasInfo.textureSize, this.uFloorAtlas.atlasInfo.rows, 0),
+                ceilInfo: (gl, l) => gl.uniform4f(l, this.uCeilAtlas.atlasInfo.texturesPerRow, this.uCeilAtlas.atlasInfo.textureSize, this.uCeilAtlas.atlasInfo.rows, 0),
                 darkenFactor: (gl, l) => gl.uniform1f(l, this.darkenFactor),
             }
         }
@@ -966,8 +978,10 @@ class RaycastWorld {
             collected.flatMap(r => [
                 r.top,
                 r.bot,
-                r.isHorizontal ? r.atlasX : -r.atlasX
-                , 0])
+                r.atlasX,
+                (r.isHorizontal ? .8 : 1) *
+                1 - (MM.clamp(r.perp, 3, 30) - 3) / (30 - 3)
+            ])
         ))
         this.prog.run([this.uCDT, this.uDDA, this.uAtlas, this.uFloorAtlas, this.uCeilAtlas])
         ctx.drawImage(this.sm.canvas, 0, 0)
@@ -1017,6 +1031,7 @@ class RaycastWorld {
         const { FOV_RADIANS, screenH, screenW } = camera
         const halfFOV_RADIANS = 0.5 * FOV_RADIANS
         const projs = new Map()
+        /**@type {[perp:number, Sprite][]} */
         const spritesFilteredAndSorted = []
         spritesArr.forEach(s => {
             const proj = camera.project(s.x, s.y, s.z ?? 0, {
@@ -1035,8 +1050,12 @@ class RaycastWorld {
             spritesFilteredAndSorted.push([proj.perp, s])
         })
         spritesFilteredAndSorted.sort((a, b) => b[0] - a[0])
+        this.spritesFilteredAndSorted = spritesFilteredAndSorted
+        ctx.textAlign = "center"
+        ctx.textBaseline = "middle"
         spritesFilteredAndSorted.forEach((info) => {
             const s = info[1]
+            if (!s.img) return console.error("no img for sprite", s)
             const proj = projs.get(s)
             const { screenX, screenY, diff, horizon, pixelsPerRadian, halfSpriteWidth, perp, w } = proj
             const h = (s.height * screenH) / perp
@@ -1084,8 +1103,13 @@ class RaycastWorld {
                 remainingWidth,
                 h
             )
+            if (s.txt) {
+                ctx.fillStyle = s.txtColor
+                const fontSize = h * 0.5
+                ctx.font = `${fontSize}px mySerif`
+                ctx.fillText(s.txt, screenX, top - fontSize)
+            }
         })
-        this.spritesFilteredAndSorted = spritesFilteredAndSorted
     }
     //#endregion
 }
@@ -1097,6 +1121,9 @@ class RaycastWorld {
 class Sprite extends Rect {
     img = null
     z = 0
+    txt = null
+    txtColor = "red"
+    weakness = null
 
 }
 //#endregion

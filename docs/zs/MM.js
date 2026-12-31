@@ -870,6 +870,14 @@ class MM {
         return ret
     }
 
+    static IJtoK(i, j, width) {
+        return j * width + i
+    }
+
+    static KtoIJ(k, width) {
+        return [k % width, k / width | 0]
+    }
+
     static mapNested(arr, func) {  //maps the elements of elements
         return arr.map(x => x.map(func))
     }

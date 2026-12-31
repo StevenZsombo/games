@@ -595,6 +595,22 @@ class Cropper {
 		return out
 	}
 
+	asNewSquareCanvas(imgOptional = null) {
+		if (imgOptional) {
+			this.secondCanvas.width = imgOptional.width
+			this.secondCanvas.height = imgOptional.height
+			this.ctx.drawImage(imgOptional, 0, 0)
+		}
+		const { width, height } = this.secondCanvas
+		const max = Math.max(width, height)
+		const out = document.createElement('canvas')
+		out.width = max
+		out.height = max
+		out.getContext('2d').drawImage(this.secondCanvas, max / 2 - width / 2, max / 2 - height / 2)
+		return out
+
+	}
+
 	removeWhiteRows(img, padding = 20) {
 		const src = document.createElement('canvas')
 		src.width = img.naturalWidth
