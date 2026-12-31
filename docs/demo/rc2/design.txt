@@ -1,0 +1,71 @@
+**************************************************
+Ideas
+
+
+
+**************************************************
+Mechanics
+0-9 Incantation
+Cast spell
+-breaks puzzle walls
+-damages enemies
+Wizard's eye - records the creature you are looking at
+Bestial scroll - works in conjunction with the Wizard's eye
+?Bestiary - record of all creatures defeated. Could contribute to puzzles. Pokemon stuff.
+-e.g. "Gray bat" "Black bat" "Gray bat" would correspond to "Even" "Odd" "Even" and be unlocked with say spell 256
+Roguelike dungeons?
+
+
+
+
+**************************************************
+Puzzles
+PPQ because of course
+
+
+
+
+
+**************************************************
+Enemies
+All sorts of classifiers:
+-even, odd, prime between 50 and 60, arithmetic, fractions, even calculus
+Predictable reductions
+-"Smallest prime factor of 140" then becomes 140 -> 70 -> 35 -> 7 -> destroyed
+
+
+
+
+
+**************************************************
+Rooms
+-Clear all
+-Heist room! (Find item, escape)
+-Boss fight / assassinate
+
+
+
+
+
+
+**************************************************
+Indirect coop?
+Dark Souls & Dragons Dogma style?
+Genuine coop?
+PoE Style split might be the best!
+
+
+
+
+
+
+
+**************************************************
+Technical
+Boss units with width > 1.0 and proper partial occlusion (no need for culling)
+Spatial partitioning for easy culling
+-Even better: room triggers + replacing rcw.sprites
+
+
+
+
